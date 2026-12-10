@@ -3,6 +3,7 @@ from dataclasses import dataclass
 
 from horus.kernel.registry import Registry, command
 from horus.network.address import is_valid_ip
+from horus.network.hosts import HostError
 from horus.network.listener import ANY_ADDRESS
 from horus.network.netd import NetdError, NetdNoRouteError, NetdNotRunningError
 from horus.network.network_view import host_lines, port_lines, route_table_lines
@@ -257,6 +258,51 @@ def traceroute(ctx, argv):
 
     run_timed(ctx, hops(), finish=finish)
 
+@command("host-add", help_text="Add a host entry to the host table", target=netman_commands)
+def host_add(ctx, argv):
+    if len(argv) != 2:
+        ctx.write_line("Usage: host-add <hostname> <ip_address>")
+        return
+    hostname = argv[0]
+    ip_address = argv[1]
+    
+    if ctx.netd is None or not ctx.netd.is_running():
+        ctx.write_line("Error: netd is not running.")
+        return
+
+    try:
+        ctx.host_table.add_host(hostname, ip_address)
+    except HostError as e:
+        ctx.write_line(f"Error adding host: {e}")
+        return
+    
+    ctx.write_line(f"Host '{hostname}' added with IP {ip_address}.")
+        
+@command("host-del", help_text="Remove a host entry from the host table", target=netman_commands)
+def host_del(ctx, argv):
+    if len(argv) != 1:
+        ctx.write_line("Usage: host-del <hostname>")
+        return
+    hostname = argv[0]
+    
+    if ctx.netd is None or not ctx.netd.is_running():
+        ctx.write_line("Error: netd is not running.")
+        return
+
+    gateway = ctx.netd.gateway
+    
+    if gateway is not None:
+        host_entry = ctx.host_table.get_host_by_ip(gateway)
+        if host_entry is not None and host_entry.name == hostname:
+            ctx.write_line(f"Cannot remove host '{hostname}': it is currently set as the default gateway.")
+            return
+
+    try:
+        ctx.host_table.remove_host(hostname)
+    except HostError as e:
+        ctx.write_line(f"Error removing host: {e}")
+        return
+    ctx.write_line(f"Host '{hostname}' removed.")
 
 def _route_table(ctx):
     for line in route_table_lines(ctx.hardware, ctx.netd):
