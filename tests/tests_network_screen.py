@@ -331,7 +331,7 @@ def test_the_panel_widens_so_its_lines_are_not_cut_off(system):
 
 def test_help_wraps_long_texts_aligned_under_themselves_in_a_narrow_box(system):
     ctx, _, _, _ = system
-    ctx.screen = buffer = ScreenBuffer(80, 40)
+    ctx.screen = buffer = ScreenBuffer(80, 60)                  # tall enough for the whole command list
     open_network_screen(ctx, buffer)
     screen = ctx.screens.active
     type_line(screen, "help")

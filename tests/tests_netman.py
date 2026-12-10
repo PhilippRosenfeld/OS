@@ -567,3 +567,97 @@ def test_traceroute_by_name_needs_netd_but_by_ip_does_not(pinger):
     kill_netd()
     assert "traceroute: cannot resolve 'files.test': netd is not running" in run("traceroute files.test")
     assert len(hop_lines(run("traceroute 172.16.4.10"))) == 2
+
+
+# --- host-add / host-del ---
+
+HOST_EDITS = ["host-add pc.local 192.168.1.50", "host-del server.local"]
+
+
+def host_names(hosts):
+    return [entry.name for entry in hosts.list_hosts()]
+
+
+def test_host_add_adds_a_host_that_can_be_listed_and_used_by_name(pinger):
+    run, _, hosts, _ = pinger
+    assert "Host 'pc.local' added with IP 192.168.1.50." in run("host-add pc.local 192.168.1.50")
+    assert hosts.get_host("pc.local").ip == "192.168.1.50"
+    assert "pc.local" in run("hosts")
+    assert "pc.local [192.168.1.50] dev eth0 (direct)" in run("route pc.local")
+
+
+@pytest.mark.parametrize("line,error", [
+    ("host-add server.local 192.168.1.50", "Error adding host: Host 'server.local' already exists."),
+    ("host-add pc.local 999.1.1.1", "Error adding host: Invalid IP address '999.1.1.1'."),
+    ("host-add pc.local nonsense", "Error adding host: Invalid IP address 'nonsense'."),
+])
+def test_host_add_rejects_bad_input_and_changes_nothing(pinger, line, error):
+    run, _, hosts, _ = pinger
+    before = hosts.list_hosts()
+    out = run(line)
+    assert error in out and "added" not in out
+    assert hosts.list_hosts() == before
+
+
+def test_host_del_removes_a_host(pinger):
+    run, _, hosts, _ = pinger
+    assert "Host 'server.local' removed." in run("host-del server.local")
+    assert "server.local" not in host_names(hosts)
+    assert "route: unknown host 'server.local'" in run("route server.local")
+
+
+def test_host_del_reports_an_unknown_host(pinger):
+    run, _, hosts, _ = pinger
+    before = hosts.list_hosts()
+    out = run("host-del nowhere.test")
+    assert "Error removing host: Host 'nowhere.test' not found." in out and "removed" not in out
+    assert hosts.list_hosts() == before
+
+
+def test_host_del_refuses_the_default_gateway(pinger):
+    run, _, hosts, _ = pinger
+    assert "Cannot remove host 'gateway'" in run("host-del gateway")
+    assert "gateway" in host_names(hosts)
+
+
+def test_host_del_protects_whichever_host_is_the_gateway_now(pinger):
+    run, _, hosts, _ = pinger
+    run(f"set-gw {hosts.get_host('server.local').ip}")
+    assert "Cannot remove host 'server.local'" in run("host-del server.local")
+    assert "Host 'gateway' removed." in run("host-del gateway")
+    assert "server.local" in host_names(hosts) and "gateway" not in host_names(hosts)
+
+
+@pytest.mark.parametrize("line,usage", [
+    ("host-add", "Usage: host-add"),
+    ("host-add pc.local", "Usage: host-add"),
+    ("host-add pc.local 192.168.1.50 10 extra", "Usage: host-add"),
+    ("host-del", "Usage: host-del"),
+    ("host-del server.local extra", "Usage: host-del"),
+])
+def test_host_commands_with_the_wrong_arguments_show_their_usage(pinger, line, usage):
+    run, _, hosts, _ = pinger
+    before = hosts.list_hosts()
+    assert usage in run(line)
+    assert hosts.list_hosts() == before
+
+
+@pytest.mark.parametrize("line", HOST_EDITS)
+def test_host_commands_need_a_running_netd(pinger, line):
+    run, _, hosts, kill_netd = pinger
+    kill_netd()
+    before = hosts.list_hosts()
+    assert "netd is not running" in run(line)
+    assert hosts.list_hosts() == before
+
+
+@pytest.mark.parametrize("line", HOST_EDITS)
+def test_host_commands_without_a_netd_at_all(line):
+    from horus.network.hosts import HostTable
+    buffer = ScreenBuffer(80, 20)
+    hosts = HostTable()
+    ctx = Context(session_id="s", user="root", cwd="/", screen=buffer, hardware=HardwareSpec(), host_table=hosts)
+    before = hosts.list_hosts()
+    Kernel(registry=netman_commands, bus=EventBus()).execute(line, ctx)
+    assert "netd is not running" in full_text(buffer)
+    assert hosts.list_hosts() == before
