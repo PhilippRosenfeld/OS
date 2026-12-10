@@ -17,6 +17,7 @@ PING_MAX_COUNT = 20
 PING_INTERVAL_S = 0.5   # pause between two packets
 PING_TIMEOUT_S = 2.0    # how long a lost packet is waited for
 TRACEROUTE_PROBES = 3   # probes per hop, each shown with its own time
+SCAN_PER_PORT_S = 0.002   # time spent on every port that is probed
 LOCAL_LATENCY_MS = (1, 10)      # simulated latency of a new host in a local network
 REMOTE_LATENCY_MS = (30, 150)   # ... and of one behind the gateway
 
@@ -323,6 +324,55 @@ def host_del(ctx, argv):
         return
     ctx.write_line(f"Host '{hostname}' removed.")
     _save(ctx)
+
+@command("scan", help_text="Scan a host for open ports", target=netman_commands)
+def scan(ctx, argv):
+    if len(argv) != 1:
+        ctx.write_line("Usage: scan <name_or_ip>")
+        return
+
+    if ctx.netd is None or not ctx.netd.is_running():
+        ctx.write_line("Error: netd is not running.")
+        return
+
+    target = argv[0]
+    ip_address = _resolve_target(ctx, target, prog="scan")
+    if ip_address is None:
+        return
+    path = _path(ctx, ip_address, prog="scan")
+    if path is None:
+        return
+    if path.latency_ms is None:
+        ctx.write_line(f"scan: host '{target}' does not respond")
+        return
+
+    host = ctx.host_table.get_host_by_ip(ip_address)
+    services = sorted(host.services, key=lambda s: (s.port, s.protocol)) if host is not None else []
+    ctx.write_line(f"Scanning {target} [{ip_address}]...")
+    if not services:
+        ctx.write_line("No open ports found.")
+        return
+    ctx.write_line(f"{'PORT':<10} {'STATE':<7} SERVICE")
+    found = 0
+
+    def ports():
+        """One step per open port: it shows up after a probe and its round trip."""
+        nonlocal found
+        previous = 0
+        for service in services:
+            delay = (service.port - previous) * SCAN_PER_PORT_S + path.latency_ms / 1000
+            previous = service.port
+            yield delay, lambda service=service: _port_line(service)
+            found += 1
+
+    def _port_line(service):
+        ctx.write_line(f"{f'{service.port}/{service.protocol}':<10} {'open':<7} {service.name}")
+
+    def finish():
+        if found == len(services):
+            ctx.write_line("Scan complete.")
+
+    run_timed(ctx, ports(), finish=finish)
 
 def _route_table(ctx):
     for line in route_table_lines(ctx.hardware, ctx.netd):

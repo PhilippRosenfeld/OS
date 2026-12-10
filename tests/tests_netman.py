@@ -713,3 +713,61 @@ def test_a_host_offers_each_port_only_once_per_protocol():
     HostEntry("a", "10.0.0.1", services=(Service("tcp", 53, "dns"), Service("udp", 53, "dns")))
     with pytest.raises(ValueError):
         HostEntry("a", "10.0.0.1", services=(Service("tcp", 80, "http"), Service("tcp", 80, "web")))
+
+
+# --- scan ---
+
+def port_rows(out):
+    return [line.split() for line in out.splitlines() if "/tcp" in line or "/udp" in line]
+
+
+@pytest.mark.parametrize("target", ["server.local", "192.168.1.23"])
+def test_scan_lists_the_open_ports_of_a_host(pinger, target):
+    run, _, _, _ = pinger
+    out = run(f"scan {target}")
+    assert f"Scanning {target} [192.168.1.23]..." in out
+    assert port_rows(out) == [["22/tcp", "open", "ssh"], ["80/tcp", "open", "http"]]
+    assert "Scan complete." in out
+
+
+def test_scan_reaches_a_host_behind_the_gateway(pinger):
+    run, _, _, _ = pinger
+    assert port_rows(run("scan mainframe.corp")) == [["23/tcp", "open", "telnet"], ["443/tcp", "open", "https"]]
+
+
+@pytest.mark.parametrize("target", ["files.test", "127.0.0.1"])
+def test_scan_says_when_there_are_no_open_ports(pinger, target):
+    run, _, _, _ = pinger
+    out = run(f"scan {target}")
+    assert "No open ports found." in out and not port_rows(out)
+
+
+@pytest.mark.parametrize("target", ["server.local", "192.168.1.200"])
+def test_scan_of_a_host_that_does_not_answer(pinger, target):
+    run, _, hosts, _ = pinger
+    hosts.get_host("server.local").online = False
+    out = run(f"scan {target}")
+    assert f"scan: host '{target}' does not respond" in out and not port_rows(out)
+
+
+@pytest.mark.parametrize("line,message", [
+    ("scan", "Usage: scan <name_or_ip>"),
+    ("scan a b", "Usage: scan <name_or_ip>"),
+    ("scan nowhere.test", "scan: unknown host 'nowhere.test'"),
+])
+def test_scan_refusals(pinger, line, message):
+    run, _, _, _ = pinger
+    assert run(line).count(message) == 1
+
+
+def test_scan_without_a_route(pinger):
+    run, hardware, _, _ = pinger
+    eth0(hardware).enabled = False
+    out = run("scan mainframe.corp")
+    assert "scan: Network unreachable: No route to 172.16.4.10" in out and not port_rows(out)
+
+
+def test_scan_needs_netd(pinger):
+    run, _, _, kill_netd = pinger
+    kill_netd()
+    assert "netd is not running" in run("scan 192.168.1.23")

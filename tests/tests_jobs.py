@@ -3,7 +3,13 @@ from unittest.mock import patch
 import pyglet
 import pytest
 
-from horus.apps.netman.commands import PING_INTERVAL_S, PING_TIMEOUT_S, TRACEROUTE_PROBES, netman_commands
+from horus.apps.netman.commands import (
+    PING_INTERVAL_S,
+    PING_TIMEOUT_S,
+    SCAN_PER_PORT_S,
+    TRACEROUTE_PROBES,
+    netman_commands,
+)
 from horus.display.screen_buffer import ScreenBuffer
 from horus.events.bus import EventBus
 from horus.hardware.spec import HardwareSpec
@@ -231,3 +237,30 @@ def test_ctrl_c_stops_traceroute_without_trace_complete(clock, ping_shell):
     handler._handle_key(key.C, key.MOD_CTRL)
     text = full_text(buffer)
     assert "^C" in text and "Trace complete." not in text and not handler.busy
+
+
+# --- scan takes its time, the longer the further the next open port is ---
+
+def test_scan_prints_each_port_after_its_probe(clock, ping_shell):
+    run, handler, buffer, _ = ping_shell
+    run("scan server.local")
+    assert "22/tcp" not in full_text(buffer) and handler.busy
+    to_ssh = 22 * SCAN_PER_PORT_S + 0.05                          # server.local answers in 50 ms
+    assert clock.delays == [pytest.approx(to_ssh)]
+    clock.advance(clock.delays[0])
+    assert "22/tcp" in full_text(buffer) and "80/tcp" not in full_text(buffer)
+    clock.run_all()
+    to_http = (80 - 22) * SCAN_PER_PORT_S + 0.05                  # only the ports since the last open one
+    assert clock.delays == [pytest.approx(to_ssh), pytest.approx(to_http)]
+    assert "80/tcp" in full_text(buffer) and "Scan complete." in full_text(buffer)
+    assert not handler.busy
+
+
+def test_ctrl_c_stops_scan_without_scan_complete(clock, ping_shell):
+    run, handler, buffer, _ = ping_shell
+    run("scan server.local")
+    clock.advance(clock.delays[0])
+    handler._handle_key(key.C, key.MOD_CTRL)
+    text = full_text(buffer)
+    assert "22/tcp" in text and "80/tcp" not in text and "^C" in text
+    assert "Scan complete." not in text and not handler.busy
