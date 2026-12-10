@@ -1,7 +1,7 @@
 from dataclasses import dataclass, replace
 
 from horus.network.address import is_valid_ip
-
+from horus.network.listener import PORT_MAX, PORT_MIN, PROTOCOLS
 
 class HostError(Exception):
     """Base class for host-related errors."""
@@ -13,6 +13,20 @@ class HostNotFoundError(HostError):
         super().__init__(f"Host '{hostname}' not found.")
         
         
+@dataclass(frozen=True)
+class Service:
+    """Represents a network service."""
+    protocol: str                 # "tcp" | "udp"
+    port: int                     # PORT_MIN..PORT_MAX
+    name: str                     # e.g. "ssh", "http", "dns"
+    
+    def __post_init__(self) -> None:
+        if self.protocol not in PROTOCOLS:
+            raise ValueError(f"unknown protocol '{self.protocol}' (expected one of {', '.join(PROTOCOLS)})")
+        if not PORT_MIN <= self.port <= PORT_MAX:
+            raise ValueError(f"port {self.port} out of range {PORT_MIN}-{PORT_MAX}")
+        
+         
 @dataclass
 class HostEntry:
     """Represents a single host entry with a hostname and its corresponding IP address."""
@@ -20,12 +34,20 @@ class HostEntry:
     ip: str
     latency_ms: float = 0.0  # latency in milliseconds, default is 0.0
     online: bool = True  # online status, default is True
+    services: tuple[Service, ...] = ()  # tuple of Service instances, default is empty
     
+    def __post_init__(self) -> None:
+        if not is_valid_ip(self.ip):
+            raise ValueError(f"Invalid IP address '{self.ip}'.")
+        if not (0 <= self.latency_ms <= 10000):  # Arbitrary upper limit for latency
+            raise ValueError(f"Latency {self.latency_ms} ms is out of valid range (0-10000 ms).")
+        if len(set((s.protocol, s.port) for s in self.services)) != len(self.services):
+            raise ValueError("Duplicate services are not allowed in the services tuple.")
     
 STANDARD_HOSTS = {
-    "gateway": HostEntry(name="gateway", ip="192.168.1.10", latency_ms=10.0, online=True),
-    "server.local": HostEntry(name="server.local", ip="192.168.1.23", latency_ms=50.0, online=True),
-    "mainframe.corp": HostEntry(name="mainframe.corp", ip="172.16.4.10", latency_ms=150.0, online=True)
+    "gateway": HostEntry(name="gateway", ip="192.168.1.10", latency_ms=10.0, online=True, services=(Service(protocol="tcp", port=80, name="http"), Service(protocol="tcp", port=443, name="https"))),
+    "server.local": HostEntry(name="server.local", ip="192.168.1.23", latency_ms=50.0, online=True, services=(Service(protocol="tcp", port=22, name="ssh"), Service(protocol="tcp", port=80, name="http"))),
+    "mainframe.corp": HostEntry(name="mainframe.corp", ip="172.16.4.10", latency_ms=150.0, online=True, services=(Service(protocol="tcp", port=23, name="telnet"), Service(protocol="tcp", port=443, name="https"))),
 }
         
 class HostTable:
@@ -75,5 +97,5 @@ class HostTable:
             if entry.ip == ip:
                 return entry
         return None
-    
-    
+
+

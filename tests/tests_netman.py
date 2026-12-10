@@ -672,3 +672,44 @@ def test_host_commands_without_a_netd_at_all(line):
     Kernel(registry=netman_commands, bus=EventBus()).execute(line, ctx)
     assert "netd is not running" in full_text(buffer)
     assert hosts.list_hosts() == before
+
+
+# --- services of a host ---
+
+@pytest.mark.parametrize("target", ["server.local", "192.168.1.23"])
+def test_hosts_with_a_name_or_ip_lists_that_hosts_services(pinger, target):
+    run, _, _, _ = pinger
+    out = run(f"hosts {target}")
+    assert "server.local [192.168.1.23]  online" in out
+    rows = [line.split() for line in out.splitlines() if line.startswith("tcp")]
+    assert rows == [["tcp", "22", "ssh"], ["tcp", "80", "http"]]
+    assert "mainframe.corp" not in out
+
+
+def test_hosts_says_when_a_host_offers_no_services(pinger):
+    run, _, _, _ = pinger
+    assert "No services." in run("hosts files.test")
+
+
+@pytest.mark.parametrize("line,message", [
+    ("hosts nowhere.test", "hosts: unknown host 'nowhere.test'"),
+    ("hosts 10.9.9.9", "hosts: unknown host '10.9.9.9'"),
+    ("hosts a b", "Usage: hosts [name_or_ip]"),
+])
+def test_hosts_refusals(pinger, line, message):
+    run, _, _, _ = pinger
+    assert message in run(line)
+
+
+@pytest.mark.parametrize("protocol,port", [("icmp", 22), ("tcp", -1), ("tcp", 65536)])
+def test_a_service_needs_a_known_protocol_and_a_valid_port(protocol, port):
+    from horus.network.hosts import Service
+    with pytest.raises(ValueError):
+        Service(protocol, port, "x")
+
+
+def test_a_host_offers_each_port_only_once_per_protocol():
+    from horus.network.hosts import HostEntry, Service
+    HostEntry("a", "10.0.0.1", services=(Service("tcp", 53, "dns"), Service("udp", 53, "dns")))
+    with pytest.raises(ValueError):
+        HostEntry("a", "10.0.0.1", services=(Service("tcp", 80, "http"), Service("tcp", 80, "web")))
