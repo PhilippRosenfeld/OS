@@ -13,14 +13,14 @@ uv run horus
 
 ## Status
 
-Early development (`v0.4.0`). See the [Releases](../../releases) page for changelogs.
+Early development, working towards `v0.4.0`. See the [Releases](../../releases) page for changelogs.
 
 ## Roadmap
 
 Planned work lives in the [milestones](../../milestones) and their issues:
 
-- **v0.5.0**: Network & netman (hosts, services, remote login, firewall, file transfer, LAN, wiki)
-- **v0.6.0**: Packages & apps (package installer, audio player)
-- **v0.7.0**: Multiple computers & hardware upgrades
-- **v0.8.0**: Communication & threats (mail, malware)
-- **v0.9.0**: Media & surveillance (video, remote surveillance)
+- **v0.4.0**: Network & netman (hosts, services, remote login, firewall, file transfer, LAN, wiki)
+- **v0.5.0**: Packages & apps (package installer, audio player)
+- **v0.6.0**: Multiple computers & hardware upgrades
+- **v0.7.0**: Communication & threats (mail, malware)
+- **v0.8.0**: Media & surveillance (video, remote surveillance)

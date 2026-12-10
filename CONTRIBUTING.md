@@ -88,7 +88,7 @@ To cut a release:
 
 ## Issues, labels & milestones
 
-Every milestone corresponds to one release (`v0.4.0`, ...). Items from the README's "Planned" list become issues and get assigned to a milestone once they are scheduled.
+Every milestone corresponds to one release (`v0.4.0`, ...). Items from the README's "Roadmap" become issues and get assigned to a milestone once they are scheduled.
 
 ### Labels
 
