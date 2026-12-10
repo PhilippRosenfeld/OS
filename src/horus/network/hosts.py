@@ -3,6 +3,7 @@ from dataclasses import dataclass, replace
 from horus.network.address import is_valid_ip
 from horus.network.listener import PORT_MAX, PORT_MIN, PROTOCOLS
 
+
 class HostError(Exception):
     """Base class for host-related errors."""
     pass
@@ -26,6 +27,17 @@ class Service:
         if not PORT_MIN <= self.port <= PORT_MAX:
             raise ValueError(f"port {self.port} out of range {PORT_MIN}-{PORT_MAX}")
         
+    def to_dict(self) -> dict:
+        return {
+            "protocol": self.protocol,
+            "port": self.port,
+            "name": self.name,
+        }
+        
+    @classmethod
+    def from_dict(cls, data: dict) -> "Service":
+        return cls(**data)
+        
          
 @dataclass
 class HostEntry:
@@ -44,6 +56,26 @@ class HostEntry:
         if len(set((s.protocol, s.port) for s in self.services)) != len(self.services):
             raise ValueError("Duplicate services are not allowed in the services tuple.")
     
+    def to_dict(self) -> dict:
+        return {
+            "name": self.name,
+            "ip": self.ip,
+            "latency_ms": self.latency_ms,
+            "online": self.online,
+            "services": [s.to_dict() for s in self.services],
+        }
+        
+    @classmethod
+    def from_dict(cls, data: dict) -> "HostEntry":
+        services = tuple(Service.from_dict(s) for s in data.get("services", []))
+        return cls(
+            name=data["name"],
+            ip=data["ip"],
+            latency_ms=data.get("latency_ms", 0.0),
+            online=data.get("online", True),
+            services=services,
+        )
+        
 STANDARD_HOSTS = {
     "gateway": HostEntry(name="gateway", ip="192.168.1.10", latency_ms=10.0, online=True, services=(Service(protocol="tcp", port=80, name="http"), Service(protocol="tcp", port=443, name="https"))),
     "server.local": HostEntry(name="server.local", ip="192.168.1.23", latency_ms=50.0, online=True, services=(Service(protocol="tcp", port=22, name="ssh"), Service(protocol="tcp", port=80, name="http"))),
@@ -97,5 +129,17 @@ class HostTable:
             if entry.ip == ip:
                 return entry
         return None
+    
+    def to_dict(self) -> dict:
+        """Returns a dictionary representation of the host table."""
+        return {hostname: entry.to_dict() for hostname, entry in self._hosts.items()}
+    
+    @classmethod
+    def from_dict(cls, data: dict) -> "HostTable":
+        """Creates a HostTable instance from a dictionary representation. It
+        holds exactly the saved hosts, so a deleted standard host stays deleted."""
+        table = cls()
+        table._hosts = {hostname: HostEntry.from_dict(entry) for hostname, entry in data.items()}
+        return table
 
 

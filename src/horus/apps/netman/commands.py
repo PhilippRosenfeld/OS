@@ -293,8 +293,9 @@ def host_add(ctx, argv):
     except HostError as e:
         ctx.write_line(f"Error adding host: {e}")
         return
-    
+
     ctx.write_line(f"Host '{hostname}' added with IP {ip_address}.")
+    _save(ctx)
         
 @command("host-del", help_text="Remove a host entry from the host table", target=netman_commands)
 def host_del(ctx, argv):
@@ -321,6 +322,7 @@ def host_del(ctx, argv):
         ctx.write_line(f"Error removing host: {e}")
         return
     ctx.write_line(f"Host '{hostname}' removed.")
+    _save(ctx)
 
 def _route_table(ctx):
     for line in route_table_lines(ctx.hardware, ctx.netd):
@@ -430,12 +432,25 @@ def _port_state(listener, iface) -> str:
 
 
 def _configure(ctx, change):
-    """Runs a change through netd -- the only way to reconfigure an interface.
-    Returns the changed interface, or None after printing why it was refused."""
+    """Runs a change through netd -- the only way to reconfigure an interface --
+    and saves it. Returns what netd returned (the changed interface or the new
+    gateway), or None after printing why it was refused."""
     try:
         if ctx.netd is None:
             raise NetdNotRunningError()
-        return change(ctx.netd)
+        result = change(ctx.netd)
     except NetdError as error:
         ctx.write_line(str(error))
         return None
+    _save(ctx)
+    return result
+
+
+def _save(ctx):
+    """Writes the network configuration to disk, if this context can."""
+    if ctx.save_network is None:
+        return
+    try:
+        ctx.save_network()
+    except OSError as error:
+        ctx.write_line(f"Warning: could not save the network configuration: {error}")
