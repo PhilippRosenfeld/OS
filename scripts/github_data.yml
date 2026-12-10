@@ -26,7 +26,7 @@ labels:
   - {name: dependencies, color: "0366d6", description: "Dependency updates (set by Dependabot)"}
 
 milestones:
-  - title: v0.5.0
+  - title: v0.4.0
     description: "Network & netman: editable hosts, services on hosts, connections, remote login, firewall, file transfer, a LAN and a wiki."
     issues:
       - title: Add host-add / host-del commands for editing the host table at runtime
@@ -207,7 +207,7 @@ milestones:
           - [ ] Integration test that walks through a typical session (add a host, scan it, connect, transfer a file).
           - [ ] README or CONTRIBUTING mentions the netman commands where relevant.
 
-  - title: v0.6.0
+  - title: v0.5.0
     description: "Packages & apps: a package installer, an audio player and housekeeping."
     issues:
       - title: Design the package format and repository
@@ -278,7 +278,7 @@ milestones:
         labels: [feature, "area: shell"]
         body: |
           ## Description
-          The menu entry "Save" in `cmd_menu.py` is a stub (`pass #TODO:implement`). Decide what a save contains (hardware, network configuration, filesystem, story progress) and implement it. Related to the persistence issue of v0.5.0.
+          The menu entry "Save" in `cmd_menu.py` is a stub (`pass #TODO:implement`). Decide what a save contains (hardware, network configuration, filesystem, story progress) and implement it. Related to the persistence issue of v0.4.0.
 
           ## Acceptance criteria
           - [ ] Choosing "Save" writes the agreed state to `saves/`.
@@ -320,8 +320,8 @@ milestones:
           - [ ] The package format and the `pkg` command are documented.
           - [ ] README "Planned" list updated.
 
-  - title: v0.7.0
-    description: "Multiple computers & hardware upgrades. Builds on the network from v0.5.0."
+  - title: v0.6.0
+    description: "Multiple computers & hardware upgrades. Builds on the network from v0.4.0."
     issues:
       - title: Support several machines, each with its own hardware, filesystem and processes
         labels: [feature, "area: hardware"]
@@ -382,7 +382,7 @@ milestones:
           - [ ] Installed parts are removed from the inventory.
           - [ ] Tests for buying and installing.
 
-  - title: v0.8.0
+  - title: v0.7.0
     description: "Communication & threats: a mail system and malware."
     issues:
       - title: Mail system with mailboxes and delivery over the network
@@ -444,7 +444,7 @@ milestones:
           - [ ] Triggers are defined in data files, not in code.
           - [ ] Tests for triggering.
 
-  - title: v0.9.0
+  - title: v0.8.0
     description: "Media & surveillance: video rendering and remote cameras."
     issues:
       - title: Video rendering in the pixel buffer
