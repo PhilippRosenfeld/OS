@@ -1,4 +1,5 @@
 import json
+import logging
 import random
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,6 +21,8 @@ from horus.hardware.network_interface import NetworkInterface
 from horus.hardware.power_supply_unit import PowerSupplyUnit
 from horus.hardware.ram import Ram
 from horus.hardware.storage import Storage
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     # deferred to avoid a hard runtime dependency -- HardwareSpec only needs
@@ -418,7 +421,11 @@ class HardwareSpec:
 
     @classmethod
     def load(cls, path: Path) -> "HardwareSpec":
+        """The saved hardware, or the default one if there is no usable save."""
         if not path.exists():
             return cls()
-        data = json.loads(path.read_text(encoding="utf-8"))
-        return cls.from_dict(data)
+        try:
+            return cls.from_dict(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            logger.warning("Ignoring the unreadable hardware save %s: %s", path, error)
+            return cls()

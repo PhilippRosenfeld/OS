@@ -67,6 +67,7 @@ class Context:
     port_table: "PortTable" = None
     host_table: "HostTable" = None
     netd: "NetDaemon" = None  # the network daemon, which manages network interfaces and ports
+    save_network: Callable[[], None] = None  # writes the network configuration to disk, called after every change
 
 
     def __post_init__(self):

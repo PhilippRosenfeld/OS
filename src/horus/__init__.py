@@ -15,10 +15,18 @@ from horus.hardware.spec import HardwareSpec
 from horus.kernel.commands.cmd_menu import horus_menu, open_settings_menu
 from horus.kernel.kernel import Kernel
 from horus.kernel.registry import registry
-from horus.network.hosts import HostTable
 from horus.network.netd import NetDaemon
+from horus.network.persistence import load_network, save_network
 from horus.network.port_table import PortTable
-from horus.paths import BOOT_DIR, BOOT_PROGRESS_PATH, DATA_DIR, HARDWARE_SPEC_PATH, SAVES_DIR, SOUNDS_DIR
+from horus.paths import (
+    BOOT_DIR,
+    BOOT_PROGRESS_PATH,
+    DATA_DIR,
+    HARDWARE_SPEC_PATH,
+    NETWORK_SPEC_PATH,
+    SAVES_DIR,
+    SOUNDS_DIR,
+)
 from horus.processes.memory import MemoryManager
 from horus.processes.processTable import ProcessTable
 from horus.processes.scheduler import CpuScheduler
@@ -121,7 +129,7 @@ def main() -> None:
     process_table = ProcessTable(events=bus, total_memory_kb=hardware.total_memory_kb(),
                                   total_cpu_mhz=hardware.total_cpu_mhz())
     port_table = PortTable(process_table, events=bus)  # open ports -- freed when their process dies
-    host_table = HostTable()  # hostname -> IP address
+    host_table, gateway = load_network(NETWORK_SPEC_PATH)  # hostname -> IP address, default gateway
 
     seed_processes(process_table, port_table)
     process_table.start_fluctuating()
@@ -129,7 +137,11 @@ def main() -> None:
     cpu_scheduler.start()
     memory_manager = MemoryManager(process_table, hardware, events=bus, fs=fs)  # RAM pages, swap, OOM, memory errors
     memory_manager.start()
-    netd = NetDaemon(hardware, process_table, hosts=host_table, port_table=port_table)
+    netd = NetDaemon(hardware, process_table, hosts=host_table, port_table=port_table, gateway=gateway)
+
+    def save_network_config() -> None:
+        hardware.save(HARDWARE_SPEC_PATH)  # the interface settings
+        save_network(NETWORK_SPEC_PATH, host_table, netd.gateway)
 
     hardware.start_power_monitoring(process_table, bus)
     
@@ -166,6 +178,7 @@ def main() -> None:
         host_table=host_table,
         clipboard=window.clipboard,
         netd=netd,
+        save_network=save_network_config,
     )
 
     def on_submit(line: str) -> None:
