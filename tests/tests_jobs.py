@@ -3,7 +3,7 @@ from unittest.mock import patch
 import pyglet
 import pytest
 
-from horus.apps.netman.commands import netman_commands
+from horus.apps.netman.commands import PING_INTERVAL_S, PING_TIMEOUT_S, TRACEROUTE_PROBES, netman_commands
 from horus.display.screen_buffer import ScreenBuffer
 from horus.events.bus import EventBus
 from horus.hardware.spec import HardwareSpec
@@ -181,7 +181,7 @@ def test_a_lost_packet_waits_for_the_timeout(clock, ping_shell):
     hosts.get_host("slow.test").online = False
     run("ping slow.test 2")
     clock.run_all()
-    assert clock.delays == [1.0, 1.5]
+    assert clock.delays == [PING_TIMEOUT_S, PING_INTERVAL_S + PING_TIMEOUT_S]
     assert full_text(buffer).count("Request timed out.") == 2
 
 
@@ -220,7 +220,7 @@ def test_a_hop_that_does_not_answer_waits_for_three_timeouts(clock, ping_shell):
     hosts.get_host("slow.test").online = False
     run("traceroute slow.test")
     clock.run_all()
-    assert clock.delays == [3.0]
+    assert clock.delays == [TRACEROUTE_PROBES * PING_TIMEOUT_S]
     assert "Request timed out." in full_text(buffer)
 
 

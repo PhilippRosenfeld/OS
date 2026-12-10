@@ -13,7 +13,7 @@ netman_commands = Registry()
 PING_DEFAULT_COUNT = 4
 PING_MAX_COUNT = 20
 PING_INTERVAL_S = 0.5   # pause between two packets
-PING_TIMEOUT_S = 1.0    # how long a lost packet is waited for
+PING_TIMEOUT_S = 2.0    # how long a lost packet is waited for
 TRACEROUTE_PROBES = 3   # probes per hop, each shown with its own time
 
 @command("status", help_text="Show the network interfaces", target=netman_commands)
