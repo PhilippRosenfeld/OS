@@ -7,7 +7,13 @@ from horus.network.address import is_valid_ip
 from horus.network.hosts import HostError
 from horus.network.listener import ANY_ADDRESS
 from horus.network.netd import NetdError, NetdNoRouteError, NetdNotRunningError
-from horus.network.network_view import host_lines, host_services_lines, port_lines, route_table_lines
+from horus.network.network_view import (
+    connection_lines,
+    host_lines,
+    host_services_lines,
+    port_lines,
+    route_table_lines,
+)
 from horus.shell.jobs import run_timed
 
 netman_commands = Registry()
@@ -121,9 +127,16 @@ def speed(ctx, argv):
     if iface is not None:
         ctx.write_line(f"Interface '{iface.name}' speed set to {down_mbps}/{up_mbps} Mbps (down/up).")
 
-@command("ports", help_text="List the open ports and their associated processes", target=netman_commands)
+@command("ports", help_text="List the open ports and their processes, with -a also the connections",
+         target=netman_commands)
 def ports(ctx, argv):
-    for line in port_lines(ctx.port_table):
+    if argv not in ([], ["-a"]):
+        ctx.write_line("Usage: ports [-a]")
+        return
+    lines = port_lines(ctx.port_table)
+    if argv:
+        lines += [""] + connection_lines(ctx.port_table)
+    for line in lines:
         ctx.write_line(line)
 
 @command("hosts", help_text="List the known hosts, or the services of one", target=netman_commands)

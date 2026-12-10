@@ -6,6 +6,7 @@ bound to."""
 from typing import TYPE_CHECKING
 
 from horus.events.types import ProcessKilledEvent
+from horus.network.connection import Connection
 from horus.network.listener import ANY_ADDRESS, Listener
 from horus.session.user import UserRole
 
@@ -49,12 +50,17 @@ class PortTable:
     every interface and so conflicts with any other binding of that
     protocol/port.
 
-    `process_table`, if given, lets add() refuse ports for processes that
-    don't exist. `events`, if given, frees a process's ports as soon as it
-    dies (kill, OOM, memory error, ...) via ProcessKilledEvent."""
+    It also keeps the established outgoing connections, each of which
+    occupies a local port.
+
+    `process_table`, if given, lets add() and open_connection() refuse
+    processes that don't exist. `events`, if given, frees a process's ports
+    and connections as soon as it dies (kill, OOM, memory error, ...) via
+    ProcessKilledEvent."""
 
     def __init__(self, process_table: "ProcessTable | None" = None, events: "EventBus | None" = None) -> None:
         self._listeners: dict[tuple[str, str, int], Listener] = {}
+        self._connections: list[Connection] = []
         self._process_table = process_table
         if events is not None:
             events.subscribe(ProcessKilledEvent, lambda event: self.remove_by_pid(event.pid))
@@ -79,8 +85,9 @@ class PortTable:
         return self._listeners.pop(self._key(protocol, address, port), None) is not None
 
     def remove_by_pid(self, pid: int) -> list[Listener]:
-        """Closes every port of process `pid` -- e.g. because it died.
-        Returns what was closed."""
+        """Closes every port and connection of process `pid` -- e.g. because
+        it died. Returns the listeners that were closed."""
+        self._connections = [connection for connection in self._connections if connection.pid != pid]
         closed = [listener for listener in self._listeners.values() if listener.pid == pid]
         for listener in closed:
             del self._listeners[self._key(listener.protocol, listener.address, listener.port)]
@@ -97,8 +104,11 @@ class PortTable:
         return self.find(protocol, port, address) is not None
 
     def is_free(self, protocol: str, port: int, address: str = ANY_ADDRESS) -> bool:
-        """Whether binding `protocol`/`port` on `address` wouldn't conflict."""
-        return self._conflicting(protocol, port, address) is None
+        """Whether binding `protocol`/`port` on `address` wouldn't conflict
+        with a listener or the local end of a connection."""
+        connected = any(c.protocol == protocol and c.source_port == port
+                        and address in (c.source_ip, ANY_ADDRESS) for c in self._connections)
+        return not connected and self._conflicting(protocol, port, address) is None
 
     def list(self, protocol: str | None = None) -> list[Listener]:
         """A copy of the open ports, sorted by port -- optionally only one
@@ -127,6 +137,34 @@ class PortTable:
                     listener.address == address or ANY_ADDRESS in (listener.address, address)):
                 return listener
         return None
+
+    def open_connection(self, source_ip: str, dest_ip: str, dest_port: int, protocol: str, pid: int) -> Connection:
+        """Opens an outgoing connection of process `pid` from a free ephemeral
+        port of `source_ip` and returns it. Raises NoSuchProcessError, or
+        PortError if no ephemeral port is left."""
+        if self._process_table is not None and self._process_table.get_process(pid) is None:
+            raise NoSuchProcessError(pid)
+        connection = Connection(
+            source_ip=source_ip,
+            source_port=self.allocate_ephemeral(protocol, source_ip),
+            dest_ip=dest_ip,
+            dest_port=dest_port,
+            pid=pid,
+            protocol=protocol,
+        )
+        self._connections.append(connection)
+        return connection
+
+    def close_connection(self, connection: Connection) -> bool:
+        """Closes a connection, freeing its local port. Returns whether it was open."""
+        if connection not in self._connections:
+            return False
+        self._connections.remove(connection)
+        return True
+
+    def connections(self) -> "list[Connection]":
+        """A copy of the open connections, sorted by local port."""
+        return sorted(self._connections, key=lambda c: (c.source_port, c.protocol, c.source_ip))
 
     @staticmethod
     def _key(protocol: str, address: str, port: int) -> tuple[str, str, int]:

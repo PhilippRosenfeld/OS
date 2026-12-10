@@ -436,12 +436,16 @@ def _cooling_options(hardware) -> list[SettingOption]:
     ]
 
 
-def _network_detail_lines(hardware, netd) -> list[str]:
-    """The netd and its gateway, then every interface's configuration."""
+def _network_detail_lines(hardware, netd, port_table=None) -> list[str]:
+    """The netd, its gateway and the open connections, then every
+    interface's configuration."""
+    connections = port_table.connections() if port_table is not None else []
     lines = [
         f"netd: {'running' if netd is not None and netd.is_running() else 'stopped'}",
         f"Gateway: {(netd.gateway if netd is not None else None) or '-'}",
+        f"Connections: {len(connections)}",
     ]
+    lines.extend(f"  {c.protocol} :{c.source_port} -> {c.dest_ip}:{c.dest_port}" for c in connections)
     interfaces = hardware.motherboard.network_interfaces
     if not interfaces:
         return lines + ["", "No network interfaces."]
@@ -498,7 +502,8 @@ def _push_network_screen(ctx, hardware) -> None:
     """The Network panel, with the running netman (or a new one) in its
     box -- the same program and process 'netman' shows in its window, one
     font size smaller than the panel."""
-    ctx.screens.push(NetworkScreen(ctx.screen, "Network", lambda: _network_detail_lines(hardware, ctx.netd), ctx.screens,
+    ctx.screens.push(NetworkScreen(ctx.screen, "Network",
+                                   lambda: _network_detail_lines(hardware, ctx.netd, ctx.port_table), ctx.screens,
                                    status_fn=lambda: _network_status(hardware, ctx.netd),
                                    usage_fn=lambda: _network_usage(hardware),
                                    app_fn=lambda: running_app(ctx, "netman", lambda: NetmanWindow(ctx)),

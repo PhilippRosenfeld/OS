@@ -34,6 +34,18 @@ def port_lines(port_table) -> list[str]:
     return lines
 
 
+def connection_lines(port_table) -> list[str]:
+    """Every open connection with both of its ends."""
+    connections = port_table.connections() if port_table is not None else []
+    if not connections:
+        return ["No open connections."]
+    lines = [f"{'Proto':<6} {'Local':<21} {'Remote':<21} {'PID':<5} State", "-" * 68]
+    for c in connections:
+        local, remote = f"{c.source_ip}:{c.source_port}", f"{c.dest_ip}:{c.dest_port}"
+        lines.append(f"{c.protocol:<6} {local:<21} {remote:<21} {c.pid:<5} {c.state}")
+    return lines
+
+
 def host_services_lines(host) -> list[str]:
     """One host and the services it offers, sorted by port."""
     lines = [f"{host.name} [{host.ip}]  {'online' if host.online else 'offline'}"]
