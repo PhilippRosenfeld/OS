@@ -1,3 +1,4 @@
+import ipaddress
 import random
 from dataclasses import dataclass
 
@@ -16,6 +17,8 @@ PING_MAX_COUNT = 20
 PING_INTERVAL_S = 0.5   # pause between two packets
 PING_TIMEOUT_S = 2.0    # how long a lost packet is waited for
 TRACEROUTE_PROBES = 3   # probes per hop, each shown with its own time
+LOCAL_LATENCY_MS = (1, 10)      # simulated latency of a new host in a local network
+REMOTE_LATENCY_MS = (30, 150)   # ... and of one behind the gateway
 
 @command("status", help_text="Show the network interfaces", target=netman_commands)
 def status(ctx, argv):
@@ -270,8 +273,10 @@ def host_add(ctx, argv):
         ctx.write_line("Error: netd is not running.")
         return
 
+    # an invalid address gets no latency -- add_host rejects it below
+    latency_ms = _simulated_latency(ctx, ip_address) if is_valid_ip(ip_address) else 0.0
     try:
-        ctx.host_table.add_host(hostname, ip_address)
+        ctx.host_table.add_host(hostname, ip_address, latency_ms)
     except HostError as e:
         ctx.write_line(f"Error adding host: {e}")
         return
@@ -307,6 +312,14 @@ def host_del(ctx, argv):
 def _route_table(ctx):
     for line in route_table_lines(ctx.hardware, ctx.netd):
         ctx.write_line(line)
+
+
+def _simulated_latency(ctx, ip) -> float:
+    """A random latency for a new host: short if `ip` lies in the network of
+    one of the interfaces, long otherwise."""
+    address = ipaddress.ip_address(ip)
+    local = any(address in iface.network for iface in ctx.hardware.motherboard.network_interfaces)
+    return float(random.randint(*(LOCAL_LATENCY_MS if local else REMOTE_LATENCY_MS)))
 
 
 def _reachable(ctx, ip) -> bool:

@@ -1,6 +1,6 @@
 import pytest
 
-from horus.apps.netman.commands import netman_commands
+from horus.apps.netman.commands import LOCAL_LATENCY_MS, REMOTE_LATENCY_MS, netman_commands
 from horus.display.screen_buffer import ScreenBuffer
 from horus.events.bus import EventBus
 from horus.hardware.spec import HardwareSpec
@@ -584,6 +584,17 @@ def test_host_add_adds_a_host_that_can_be_listed_and_used_by_name(pinger):
     assert hosts.get_host("pc.local").ip == "192.168.1.50"
     assert "pc.local" in run("hosts")
     assert "pc.local [192.168.1.50] dev eth0 (direct)" in run("route pc.local")
+
+
+@pytest.mark.parametrize("ip,expected_range", [
+    ("192.168.1.50", LOCAL_LATENCY_MS),
+    ("172.16.9.9", REMOTE_LATENCY_MS),
+])
+def test_host_add_simulates_a_latency_by_how_far_away_the_host_is(pinger, ip, expected_range):
+    run, _, hosts, _ = pinger
+    run(f"host-add new.test {ip}")
+    low, high = expected_range
+    assert low <= hosts.get_host("new.test").latency_ms <= high
 
 
 @pytest.mark.parametrize("line,error", [
