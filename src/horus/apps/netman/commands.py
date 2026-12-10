@@ -2,6 +2,9 @@ import ipaddress
 import random
 from dataclasses import dataclass
 
+from horus.apps.netman.remote_profiles import profile_for
+from horus.apps.netman.remote_shell import RemoteShellWindow
+from horus.apps.window_manager import show_window
 from horus.kernel.registry import Registry, command
 from horus.network.address import is_valid_ip
 from horus.network.hosts import HostError
@@ -386,6 +389,53 @@ def scan(ctx, argv):
             ctx.write_line("Scan complete.")
 
     run_timed(ctx, ports(), finish=finish)
+    
+@command("connect", help_text="Open a remote shell on a host", target=netman_commands)
+def connect(ctx, argv):
+    if len(argv) not in (1, 2):
+        ctx.write_line("Usage: connect <host> [port]")
+        return
+
+    if ctx.netd is None or not ctx.netd.is_running():
+        ctx.write_line("Error: netd is not running.")
+        return
+
+    host = argv[0]
+    port = argv[1] if len(argv) == 2 else 22
+
+    try:
+        port = int(port)
+    except ValueError:
+        ctx.write_line(f"Invalid port: {port}")
+        return
+
+    ip_address = _resolve_target(ctx, host, prog="connect")
+    if ip_address is None:
+        return
+    
+    path = _path(ctx, ip_address, prog="connect")
+    if path is None:
+        return
+    
+    if path.latency_ms is None:
+        ctx.write_line(f"connect: host '{host}' does not respond")
+        return
+    
+    entry = ctx.host_table.get_host_by_ip(ip_address)
+    services = entry.services if entry is not None else {}
+    service = next((s for s in services if s.protocol == "tcp" and s.port == port), None)
+
+    if service is None:
+        ctx.write_line(f"connect: port {port} on '{host}' is closed")
+        return
+    if service.name != "ssh":
+        ctx.write_line(f"connect: port {port} on '{host}' is {service.name}, not ssh")
+        return
+    
+    ctx.write_line(f"Connecting to {host} ({ip_address}) on port {port}...")
+    interface = ctx.netd.interface(path.device)
+    source_ip = interface.ip_address if interface is not None else ip_address  # "lo" is no interface
+    show_window(ctx, RemoteShellWindow(ctx, entry, port, source_ip, profile_for(entry)))
 
 def _route_table(ctx):
     for line in route_table_lines(ctx.hardware, ctx.netd):

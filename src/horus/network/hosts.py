@@ -3,6 +3,8 @@ from dataclasses import dataclass, replace
 from horus.network.address import is_valid_ip
 from horus.network.listener import PORT_MAX, PORT_MIN, PROTOCOLS
 
+DEFAULT_SHELL = "unix"  # the remote shell a host runs unless it says otherwise
+
 
 class HostError(Exception):
     """Base class for host-related errors."""
@@ -47,7 +49,8 @@ class HostEntry:
     latency_ms: float = 0.0  # latency in milliseconds, default is 0.0
     online: bool = True  # online status, default is True
     services: tuple[Service, ...] = ()  # tuple of Service instances, default is empty
-    
+    shell: str = DEFAULT_SHELL  # which remote shell it runs (see apps.netman.remote_profiles)
+
     def __post_init__(self) -> None:
         if not is_valid_ip(self.ip):
             raise ValueError(f"Invalid IP address '{self.ip}'.")
@@ -63,6 +66,7 @@ class HostEntry:
             "latency_ms": self.latency_ms,
             "online": self.online,
             "services": [s.to_dict() for s in self.services],
+            "shell": self.shell,
         }
         
     @classmethod
@@ -74,6 +78,7 @@ class HostEntry:
             latency_ms=data.get("latency_ms", 0.0),
             online=data.get("online", True),
             services=services,
+            shell=data.get("shell", DEFAULT_SHELL),
         )
         
 STANDARD_HOSTS = {

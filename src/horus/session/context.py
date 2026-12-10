@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     # on Context, so only a type checker (never actual execution) sees them
     from horus.audio.sound_manager import SoundManager
     from horus.kernel.kernel import Kernel
-    from horus.network.hosts import HostTable
+    from horus.network.hosts import HostEntry, HostTable
     from horus.network.netd import NetDaemon
     from horus.network.port_table import PortTable
     from horus.processes.memory import MemoryManager
@@ -68,6 +68,7 @@ class Context:
     host_table: "HostTable" = None
     netd: "NetDaemon" = None  # the network daemon, which manages network interfaces and ports
     save_network: Callable[[], None] = None  # writes the network configuration to disk, called after every change
+    remote_host: "HostEntry" = None  # in a remote shell window: the host it is connected to
 
 
     def __post_init__(self):
