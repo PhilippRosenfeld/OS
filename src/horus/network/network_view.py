@@ -34,6 +34,17 @@ def port_lines(port_table) -> list[str]:
     return lines
 
 
+def host_services_lines(host) -> list[str]:
+    """One host and the services it offers, sorted by port."""
+    lines = [f"{host.name} [{host.ip}]  {'online' if host.online else 'offline'}"]
+    if not host.services:
+        return lines + ["No services."]
+    lines += [f"{'Protocol':<10} {'Port':<6} Service", "-" * 30]
+    for service in sorted(host.services, key=lambda s: (s.port, s.protocol)):
+        lines.append(f"{service.protocol:<10} {service.port:<6} {service.name}")
+    return lines
+
+
 def host_lines(host_table) -> list[str]:
     """The known hosts with their address, latency and whether they answer."""
     hosts = host_table.list_hosts() if host_table is not None else []

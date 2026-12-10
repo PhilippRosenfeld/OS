@@ -7,7 +7,7 @@ from horus.network.address import is_valid_ip
 from horus.network.hosts import HostError
 from horus.network.listener import ANY_ADDRESS
 from horus.network.netd import NetdError, NetdNoRouteError, NetdNotRunningError
-from horus.network.network_view import host_lines, port_lines, route_table_lines
+from horus.network.network_view import host_lines, host_services_lines, port_lines, route_table_lines
 from horus.shell.jobs import run_timed
 
 netman_commands = Registry()
@@ -125,9 +125,22 @@ def ports(ctx, argv):
     for line in port_lines(ctx.port_table):
         ctx.write_line(line)
 
-@command("hosts", help_text="List the known hosts", target=netman_commands)
+@command("hosts", help_text="List the known hosts, or the services of one", target=netman_commands)
 def hosts(ctx, argv):
-    for line in host_lines(ctx.host_table):
+    if len(argv) > 1:
+        ctx.write_line("Usage: hosts [name_or_ip]")
+        return
+    if not argv:
+        for line in host_lines(ctx.host_table):
+            ctx.write_line(line)
+        return
+    target = argv[0]
+    entries = ctx.host_table.list_hosts() if ctx.host_table is not None else []
+    host = next((entry for entry in entries if target in (entry.name, entry.ip)), None)
+    if host is None:
+        ctx.write_line(f"hosts: unknown host '{target}'")
+        return
+    for line in host_services_lines(host):
         ctx.write_line(line)
 
 @command("ping", help_text="Ping a host to check its reachability", target=netman_commands)
