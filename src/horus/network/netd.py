@@ -33,6 +33,11 @@ class NetdNoRouteError(NetdError):
     """Raised when a route to a host cannot be found."""
     def __init__(self, host):
         super().__init__(f"Network unreachable: No route to {host}")
+        
+class NetdDnsUnreachableError(NetdError):
+    """Raised when a DNS server is not reachable."""
+    def __init__(self, server):
+        super().__init__(f"DNS server {server} is not reachable")
 
 
 class NetDaemon:
@@ -41,12 +46,13 @@ class NetDaemon:
 
     PROCESS_NAME = "netd"
 
-    def __init__(self, hardware, process_table, hosts: HostTable | None = None, port_table=None, gateway: str | None = None):
+    def __init__(self, hardware, process_table, hosts: HostTable | None = None, port_table=None, gateway: str | None = None, dns_server: str | None = None):
         self._hardware = hardware
         self._processes = process_table
         self._ports = port_table
         self._dns = hosts if hosts is not None else HostTable()  # hostname -> IP address
         self._gateway = gateway if gateway is not None else self._default_gateway()
+        self._dns_server = dns_server if dns_server is not None else self._default_dns_server()
 
     def _default_gateway(self):
         """The IP of the host called 'gateway' in the host table, if there is one."""
@@ -55,6 +61,14 @@ class NetDaemon:
         except HostNotFoundError:
             return None
 
+    def _default_dns_server(self):
+        """The IP of the host called 'dns' in the host table, if there is one --
+        otherwise the gateway's."""
+        try:
+            return self._dns.get_host("dns").ip
+        except HostNotFoundError:
+            return self._gateway
+
     def is_running(self):
         """Returns True if the netd process is running, False otherwise."""
         return any(p.name == self.PROCESS_NAME for p in self._processes.list_processes())
@@ -62,6 +76,23 @@ class NetDaemon:
     def _require(self):
         if not self.is_running():
             raise NetdNotRunningError()
+        
+    def _check_dns(self):
+        """Raises NetdDnsUnreachableError unless the DNS server answers: it
+        needs a route, and it -- and the gateway on the way, if the route
+        leads through it -- must be a known host that is online. Without a
+        DNS server there is nothing to ask, names come from the host table."""
+        server = self._dns_server
+        if server is None:
+            return
+        try:
+            route = self.route(server)
+        except NetdNoRouteError:
+            raise NetdDnsUnreachableError(server) from None
+        for ip in ([route.via] if route.via is not None else []) + [server]:
+            host = self._dns.get_host_by_ip(ip)
+            if host is None or not host.online:
+                raise NetdDnsUnreachableError(server)
 
     def interface(self, name):
         return next((i for i in self._hardware.motherboard.network_interfaces if i.name == name), None)
@@ -94,6 +125,21 @@ class NetDaemon:
         iface.link_speed_up_mbps = up_mbps
         return iface
     
+    def set_dns_server(self, host_or_ip):
+        """Set the DNS server for name resolution and return its IP address.
+        A name is looked up in the host table itself -- the DNS server can't
+        be asked for its own address. It doesn't have to be reachable.
+        Raises NetdInvalidConfigError for an unknown name or an invalid IP."""
+        self._require()
+        ip = host_or_ip
+        if not is_valid_ip(ip):
+            try:
+                ip = self._dns.get_host(host_or_ip).ip
+            except HostNotFoundError:
+                raise NetdInvalidConfigError(f"Unknown host or invalid IP address: {host_or_ip}") from None
+        self._dns_server = ip
+        return ip
+    
     def set_gateway(self, ip):
         """Set the default gateway for outgoing connections and return it.
         Raises NetdInvalidConfigError if `ip` is not a valid IP address or
@@ -122,19 +168,44 @@ class NetDaemon:
         return iface
 
     def resolve(self, name_or_ip):
-        """Resolve a hostname to an IP address, or None if it is unknown. Raises
-        NetdNotRunningError for a hostname (not an IP) while netd is not running."""
+        """Resolve a hostname to an IP address, or None if it is unknown. An IP
+        address is returned as it is. Raises, for a hostname, NetdNotRunningError
+        while netd is not running and NetdDnsUnreachableError if the DNS server
+        doesn't answer."""
         if is_valid_ip(name_or_ip):
             return name_or_ip
         self._require()
+        self._check_dns()  # raises NetdDnsUnreachableError if the DNS server is unreachable
         try:
             return self._dns.get_host(name_or_ip).ip
         except HostNotFoundError:
             return None
         
+    def reverse_resolve(self, ip):
+        """Resolve an IP address to a hostname, or None if it is unknown. Raises
+        NetdNotRunningError while netd is not running and NetdDnsUnreachableError
+        if the DNS server doesn't answer."""
+        if not is_valid_ip(ip):
+            raise ValueError(f"Invalid IP address: {ip}")
+        self._require()
+        self._check_dns()  # raises NetdDnsUnreachableError if the DNS server is unreachable
+        
+        host_entry = self._dns.get_host_by_ip(ip)
+        return host_entry.name if host_entry is not None else None
+        
+
     @property
     def gateway(self) -> str | None:
         return self._gateway
+    
+    @property
+    def dns_server(self) -> str | None:
+        """The IP address of the server names are resolved by -- None if there is none."""
+        return self._dns_server
+
+    @property
+    def dns(self) -> HostTable:
+        return self._dns
 
     def route(self, ip) -> Route:
         """How `ip` is reached: directly, if it lies in the network of an

@@ -361,15 +361,15 @@ def test_ping_behind_a_gateway_that_is_offline_times_out(pinger):
     run, _, hosts, _ = pinger
     hosts.add_host("far.test", "172.16.9.9", latency_ms=100.0)
     hosts.get_host("gateway").online = False
-    out = run("ping far.test 2")
+    out = run("ping 172.16.9.9 2")                          # by IP: without the gateway there is no DNS either
     assert out.count("Request timed out.") == 2
-    assert replies(run("ping files.test 1")) == 1          # the local network doesn't need the gateway
+    assert replies(run("ping 192.168.1.5 1")) == 1         # the local network doesn't need the gateway
 
 
 def test_ping_after_moving_into_another_network_has_no_route(pinger):
     run, hardware, _, _ = pinger
     eth0(hardware).ip_address = "192.168.5.5"
-    assert "ping: Network unreachable: No route to 192.168.1.5" in run("ping files.test")
+    assert "ping: Network unreachable: No route to 192.168.1.5" in run("ping 192.168.1.5")
 
 
 # --- route ---
@@ -529,7 +529,7 @@ def test_traceroute_shows_where_the_way_breaks_off(pinger):
 def test_behind_an_offline_gateway_nothing_answers(pinger):
     run, _, hosts, _ = pinger
     hosts.get_host("gateway").online = False
-    lines = hop_lines(run("traceroute mainframe.corp"))
+    lines = hop_lines(run("traceroute 172.16.4.10"))
     assert len(lines) == 2 and all(line.endswith("Request timed out.") for line in lines)
 
 
@@ -763,7 +763,7 @@ def test_scan_refusals(pinger, line, message):
 def test_scan_without_a_route(pinger):
     run, hardware, _, _ = pinger
     eth0(hardware).enabled = False
-    out = run("scan mainframe.corp")
+    out = run("scan 172.16.4.10")
     assert "scan: Network unreachable: No route to 172.16.4.10" in out and not port_rows(out)
 
 

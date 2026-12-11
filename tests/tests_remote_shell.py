@@ -161,7 +161,7 @@ def test_connect_to_an_offline_host_fails(setup):
 def test_connect_without_a_route_fails(setup):
     for interface in setup.hardware.motherboard.network_interfaces:
         interface.enabled = False
-    assert "No route to" in setup.run("connect admin@server.local")
+    assert "No route to" in setup.run("connect admin@192.168.1.23")   # by IP: without a route there is no DNS either
     assert setup.ports.connections() == []
 
 

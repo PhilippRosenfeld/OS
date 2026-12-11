@@ -480,8 +480,8 @@ def _resolve_target(ctx, target, prog="ping"):
         if ctx.netd is None:
             raise NetdNotRunningError()
         ip_address = ctx.netd.resolve(target)
-    except NetdNotRunningError:
-        ctx.write_line(f"{prog}: cannot resolve '{target}': netd is not running")
+    except NetdError as error:
+        ctx.write_line(f"{prog}: cannot resolve '{target}': {error}")
         return None
     if ip_address is None:
         ctx.write_line(f"{prog}: unknown host '{target}'")

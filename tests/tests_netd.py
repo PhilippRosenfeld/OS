@@ -6,6 +6,7 @@ from horus.network.address import is_valid_ip
 from horus.network.hosts import HostEntry, HostTable
 from horus.network.netd import (
     NetDaemon,
+    NetdDnsUnreachableError,
     NetdError,
     NetdInterfaceNotFoundError,
     NetdInvalidConfigError,
@@ -213,3 +214,103 @@ def test_each_host_table_has_its_own_standard_hosts():
     first, second = HostTable(), HostTable()
     first.get_host("gateway").online = False
     assert second.get_host("gateway").online
+
+
+# --- DNS ---
+
+@pytest.fixture
+def dns_system(system):
+    """The `system`, with eth0 in the network of the standard hosts so that the
+    gateway -- the default DNS server -- is reachable."""
+    netd, hardware, processes, ports = system
+    eth0(hardware).ip_address = "192.168.1.2"
+    return netd, hardware, processes, ports
+
+
+def test_the_dns_server_defaults_to_the_gateway(dns_system):
+    netd, _, _, _ = dns_system
+    assert netd.gateway == "192.168.1.10" and netd.dns_server == netd.gateway
+
+
+def test_the_dns_server_can_come_from_a_host_called_dns_or_from_the_start(system):
+    _, hardware, processes, _ = system
+    hosts = HostTable({"dns": HostEntry(name="dns", ip="192.168.1.30")})
+    assert NetDaemon(hardware, processes, hosts=hosts).dns_server == "192.168.1.30"
+    assert NetDaemon(hardware, processes, hosts=hosts, dns_server="192.168.1.31").dns_server == "192.168.1.31"
+    assert NetDaemon(hardware, processes, hosts=HostTable(), gateway="192.168.1.77").dns_server == "192.168.1.77"
+
+
+def test_resolve_and_reverse_resolve_answer_while_the_dns_server_does(dns_system):
+    netd, _, _, _ = dns_system
+    assert netd.resolve("files.test") == "10.0.0.5"
+    assert netd.reverse_resolve("10.0.0.5") == "files.test"
+    assert netd.resolve("nowhere.test") is None and netd.reverse_resolve("10.9.9.9") is None
+
+
+def test_reverse_resolve_needs_netd_and_a_valid_address(dns_system):
+    netd, _, processes, _ = dns_system
+    with pytest.raises(ValueError):
+        netd.reverse_resolve("not-an-ip")
+    kill(processes, "netd")
+    with pytest.raises(NetdNotRunningError):
+        netd.reverse_resolve("10.0.0.5")
+
+
+@pytest.mark.parametrize("breakage", ["dns host offline", "no route", "unknown dns host", "gateway on the way offline"])
+def test_without_a_reachable_dns_server_names_fail_but_addresses_do_not(dns_system, breakage):
+    netd, hardware, _, _ = dns_system
+    hosts = netd.dns
+    if breakage == "dns host offline":
+        hosts.get_host("gateway").online = False
+    elif breakage == "no route":
+        eth0(hardware).enabled = False
+    elif breakage == "unknown dns host":
+        netd.set_dns_server("192.168.1.99")
+    else:
+        netd.set_dns_server("172.16.4.10")                   # behind the gateway
+        hosts.get_host("gateway").online = False
+    with pytest.raises(NetdDnsUnreachableError):
+        netd.resolve("files.test")
+    with pytest.raises(NetdDnsUnreachableError):
+        netd.reverse_resolve("10.0.0.5")
+    assert netd.resolve("10.0.0.5") == "10.0.0.5"
+
+
+def test_a_dns_server_behind_the_gateway_works_while_the_gateway_does(dns_system):
+    netd, _, _, _ = dns_system
+    netd.set_dns_server("172.16.4.10")
+    assert netd.resolve("files.test") == "10.0.0.5"
+
+
+def test_without_any_dns_server_names_come_from_the_host_table(system):
+    _, hardware, processes, _ = system
+    hosts = HostTable()
+    hosts.remove_host("gateway")
+    netd = NetDaemon(hardware, processes, hosts=hosts)
+    assert netd.dns_server is None and netd.resolve("server.local") == "192.168.1.23"
+
+
+def test_set_dns_server_takes_an_address_or_a_known_host(dns_system):
+    netd, _, _, _ = dns_system
+    assert netd.set_dns_server("192.168.1.30") == "192.168.1.30" and netd.dns_server == "192.168.1.30"
+    assert netd.set_dns_server("files.test") == "10.0.0.5" and netd.dns_server == "10.0.0.5"
+
+
+@pytest.mark.parametrize("bad", ["nowhere.test", "300.1.1.1", ""])
+def test_set_dns_server_refuses_what_is_neither_a_host_nor_an_address(dns_system, bad):
+    netd, _, _, _ = dns_system
+    before = netd.dns_server
+    with pytest.raises(NetdInvalidConfigError):
+        netd.set_dns_server(bad)
+    assert netd.dns_server == before
+
+
+def test_set_dns_server_needs_netd(dns_system):
+    netd, _, processes, _ = dns_system
+    kill(processes, "netd")
+    with pytest.raises(NetdNotRunningError):
+        netd.set_dns_server("192.168.1.30")
+
+
+def test_the_unreachable_dns_error_is_a_netd_error():
+    assert issubclass(NetdDnsUnreachableError, NetdError)
