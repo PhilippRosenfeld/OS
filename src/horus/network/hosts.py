@@ -1,7 +1,8 @@
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from horus.network.address import is_valid_ip
 from horus.network.listener import PORT_MAX, PORT_MIN, PROTOCOLS
+from horus.session.auth import hash_password
 
 DEFAULT_SHELL = "unix"  # the remote shell a host runs unless it says otherwise
 
@@ -50,6 +51,7 @@ class HostEntry:
     online: bool = True  # online status, default is True
     services: tuple[Service, ...] = ()  # tuple of Service instances, default is empty
     shell: str = DEFAULT_SHELL  # which remote shell it runs (see apps.netman.remote_profiles)
+    accounts: dict[str, str] = field(default_factory=dict)  # who may log in: user name -> password hash
 
     def __post_init__(self) -> None:
         if not is_valid_ip(self.ip):
@@ -67,11 +69,16 @@ class HostEntry:
             "online": self.online,
             "services": [s.to_dict() for s in self.services],
             "shell": self.shell,
+            "accounts": dict(self.accounts),
         }
         
     @classmethod
     def from_dict(cls, data: dict) -> "HostEntry":
         services = tuple(Service.from_dict(s) for s in data.get("services", []))
+        accounts = data.get("accounts")
+        if accounts is None:  # saved before hosts had accounts -- a standard host gets its own
+            standard = STANDARD_HOSTS.get(data["name"])
+            accounts = standard.accounts if standard is not None else {}
         return cls(
             name=data["name"],
             ip=data["ip"],
@@ -79,11 +86,12 @@ class HostEntry:
             online=data.get("online", True),
             services=services,
             shell=data.get("shell", DEFAULT_SHELL),
+            accounts=dict(accounts),
         )
         
 STANDARD_HOSTS = {
     "gateway": HostEntry(name="gateway", ip="192.168.1.10", latency_ms=10.0, online=True, services=(Service(protocol="tcp", port=80, name="http"), Service(protocol="tcp", port=443, name="https"))),
-    "server.local": HostEntry(name="server.local", ip="192.168.1.23", latency_ms=50.0, online=True, services=(Service(protocol="tcp", port=22, name="ssh"), Service(protocol="tcp", port=80, name="http"))),
+    "server.local": HostEntry(name="server.local", ip="192.168.1.23", latency_ms=50.0, online=True, services=(Service(protocol="tcp", port=22, name="ssh"), Service(protocol="tcp", port=80, name="http")), accounts={"admin": hash_password("letmein")}),
     "mainframe.corp": HostEntry(name="mainframe.corp", ip="172.16.4.10", latency_ms=150.0, online=True, services=(Service(protocol="tcp", port=23, name="telnet"), Service(protocol="tcp", port=443, name="https"))),
 }
         

@@ -26,16 +26,19 @@ class RemoteProfile:
 
 
 class RemoteShellWindow(ShellWindow):
-    """A shell window on `host`. It runs as an "ssh" process and holds a
-    connection from `source_ip` to the host's `port` as long as it is open."""
+    """A shell window on `host`, logged in as `user`. It runs as an "ssh"
+    process and holds a connection from `source_ip` to the host's `port` as
+    long as it is open."""
 
-    def __init__(self, ctx: Context, host: HostEntry, port: int, source_ip: str, profile: RemoteProfile) -> None:
-        names = {"user": ctx.effective_user, "host": host.name}
-        super().__init__(ctx, f"{ctx.effective_user}@{host.name}", commands=profile.commands,
+    def __init__(self, ctx: Context, host: HostEntry, user: str, port: int, source_ip: str,
+                 profile: RemoteProfile) -> None:
+        names = {"user": user, "host": host.name}
+        super().__init__(ctx, f"{user}@{host.name}", commands=profile.commands,
                          prompt=profile.prompt.format(**names),
                          welcome=[line.format(**names) for line in profile.welcome],
                          border_color=profile.border_color, process_name="ssh")
         self.host = host
+        self.user = user
         self.port = port
         self.profile = profile
         self._source_ip = source_ip
@@ -54,6 +57,8 @@ class RemoteShellWindow(ShellWindow):
     def _setup(self) -> None:
         super()._setup()
         self.ctx.remote_host = self.host  # what the profile's commands act on
+        self.ctx.user = self.ctx.effective_user = self.user
+        self.ctx.users = None  # a remote user gets no rights from a local one of the same name
 
     def _new_surface(self, width: int, height: int) -> ScreenBuffer:
         surface = super()._new_surface(width, height)

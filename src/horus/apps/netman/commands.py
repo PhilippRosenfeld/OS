@@ -17,6 +17,7 @@ from horus.network.network_view import (
     port_lines,
     route_table_lines,
 )
+from horus.session.auth import verify_password
 from horus.shell.jobs import run_timed
 
 netman_commands = Registry()
@@ -393,14 +394,15 @@ def scan(ctx, argv):
 @command("connect", help_text="Open a remote shell on a host", target=netman_commands)
 def connect(ctx, argv):
     if len(argv) not in (1, 2):
-        ctx.write_line("Usage: connect <host> [port]")
+        ctx.write_line("Usage: connect [user@]<host> [port]")
         return
 
     if ctx.netd is None or not ctx.netd.is_running():
         ctx.write_line("Error: netd is not running.")
         return
 
-    host = argv[0]
+    user, _, host = argv[0].rpartition("@")
+    user = user or ctx.effective_user
     port = argv[1] if len(argv) == 2 else 22
 
     try:
@@ -432,10 +434,20 @@ def connect(ctx, argv):
         ctx.write_line(f"connect: port {port} on '{host}' is {service.name}, not ssh")
         return
     
-    ctx.write_line(f"Connecting to {host} ({ip_address}) on port {port}...")
     interface = ctx.netd.interface(path.device)
     source_ip = interface.ip_address if interface is not None else ip_address  # "lo" is no interface
-    show_window(ctx, RemoteShellWindow(ctx, entry, port, source_ip, profile_for(entry)))
+
+    def login(password: str) -> None:
+        # the same answer for an unknown user, so nobody can probe which accounts exist
+        stored = entry.accounts.get(user)
+        if stored is None or not verify_password(password, stored):
+            ctx.write_line(f"connect: permission denied for {user}@{host}")
+            return
+        ctx.write_line(f"Connecting to {host} ({ip_address}) on port {port}...")
+        show_window(ctx, RemoteShellWindow(ctx, entry, user, port, source_ip, profile_for(entry)))
+
+    ctx.write_line(f"Password for {user}@{host}:")
+    ctx.request_input(login, masked=True)
 
 def _route_table(ctx):
     for line in route_table_lines(ctx.hardware, ctx.netd):
