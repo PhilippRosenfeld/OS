@@ -18,6 +18,32 @@ def whoami(ctx, argv):
     ctx.write_line(ctx.effective_user)
 
 
+@command("pwd", help_text="Show the current directory", target=unix_commands)
+def pwd(ctx, argv):
+    ctx.write_line(ctx.cwd)
+
+
+def _share_file_command(name: str, help_text: str) -> None:
+    """Offers the local shell's command `name` here too -- it works on the
+    filesystem of its context, which in a remote shell is the host's."""
+    def run(ctx, argv):
+        from horus.kernel.commands import cmd_fs  # imported late: that package imports netman itself
+        getattr(cmd_fs, name)(ctx, argv)
+
+    unix_commands.register(name, run, help_text)
+
+
+_share_file_command("ls", "List current directory content")
+_share_file_command("cd", "Change current directory")
+_share_file_command("cat", "Print a file's contents")
+_share_file_command("mkdir", "Create a new directory")
+_share_file_command("rm", "Remove a file or directory")
+_share_file_command("chmod", "Change file/directory permissions")
+_share_file_command("chattr", "Toggle protected/hidden/immutable flags")
+_share_file_command("encrypt", "Encrypt a file")
+_share_file_command("decrypt", "Decrypt a file")
+
+
 PROFILES: dict[str, RemoteProfile] = {
     DEFAULT_SHELL: RemoteProfile(commands=unix_commands),
 }

@@ -66,11 +66,16 @@ def _run_with_progress_bar(ctx, sound_name: str, on_complete, interval: float) -
     not a validation step. Pushes a LoadingScreen for the duration so the
     shell underneath doesn't print a fresh prompt or blink its cursor over
     the animation (the calling command has already returned by the time the
-    ticks are still running)."""
+    ticks are still running). In a program's window that screen would cover
+    every window, so there only the window's own input waits."""
     bar_row = ctx.screen.cursor_row
     player = ctx.sounds.play_looped(sound_name) if ctx.sounds is not None else None
-    loading_screen = LoadingScreen(ctx.screen, ctx.screens) if ctx.screens is not None else None
-    if loading_screen is not None:
+    window_input = ctx.input_handler if ctx.window_name != "shell" else None
+    loading_screen = None
+    if window_input is not None:
+        window_input.begin_job()
+    elif ctx.screens is not None:
+        loading_screen = LoadingScreen(ctx.screen, ctx.screens)
         ctx.screens.push(loading_screen)
 
     state = {"percent": 0.0}
@@ -88,6 +93,8 @@ def _run_with_progress_bar(ctx, sound_name: str, on_complete, interval: float) -
             on_complete()  # writes the result at bar_row before start_line() below overwrites it
             if loading_screen is not None:
                 ctx.screens.pop()
+            if window_input is not None:
+                window_input.end_job()
         else:
             _render_progress_bar(ctx, bar_row, state["percent"])
 

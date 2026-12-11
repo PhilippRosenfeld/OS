@@ -1,0 +1,2 @@
+server.local -- authorized users only.
+All sessions are logged.

@@ -69,6 +69,7 @@ class Context:
     netd: "NetDaemon" = None  # the network daemon, which manages network interfaces and ports
     save_network: Callable[[], None] = None  # writes the network configuration to disk, called after every change
     remote_host: "HostEntry" = None  # in a remote shell window: the host it is connected to
+    host_filesystems: dict = field(default_factory=dict)  # host name -> its filesystem, kept while the game runs
 
 
     def __post_init__(self):

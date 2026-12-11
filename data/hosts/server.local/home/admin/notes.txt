@@ -1,0 +1,5 @@
+Maintenance notes for server.local
+
+- The web server on port 80 still runs the old release.
+- Rotate the logs before the disk fills up again.
+- Someone should really change the admin password.

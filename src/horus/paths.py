@@ -11,6 +11,7 @@ SHELL_SOUNDS_DIR = SOUNDS_DIR / "shell"
 DATA_DIR = PROJECT_ROOT / "data"
 BOOT_DIR = DATA_DIR / "boot"
 VFS_SEED_DIR = DATA_DIR / "vfs_seed"
+HOSTS_DIR = DATA_DIR / "hosts"  # the files of the remote hosts, one folder per host
 SAVES_DIR = PROJECT_ROOT / "saves"
 BOOT_PROGRESS_PATH = SAVES_DIR / "boot_progress.json"
 HARDWARE_SPEC_PATH = SAVES_DIR / "hardware.json"

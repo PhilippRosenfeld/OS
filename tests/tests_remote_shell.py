@@ -3,13 +3,16 @@ from unittest.mock import patch
 import pytest
 
 from horus.apps.netman.commands import netman_commands
-from horus.apps.netman.remote_profiles import PROFILES, profile_for
+from horus.apps.netman.remote_profiles import PROFILES, profile_for, unix_commands
 from horus.apps.netman.remote_shell import RemoteProfile, RemoteShellWindow
 from horus.display.screen_buffer import ScreenBuffer
 from horus.events.bus import EventBus
+from horus.filesystem.backend.memory import InMemoryVFS
+from horus.filesystem.seed import build_host_fs
 from horus.hardware.spec import HardwareSpec
+from horus.kernel.commands import cmd_fs  # noqa: F401 -- registers the file commands
 from horus.kernel.kernel import Kernel
-from horus.kernel.registry import Registry, command
+from horus.kernel.registry import Registry, command, registry
 from horus.network.hosts import DEFAULT_SHELL, HostEntry, HostTable
 from horus.network.netd import NetDaemon
 from horus.network.port_table import PortTable
@@ -246,3 +249,110 @@ def test_the_shell_of_a_host_is_saved_and_old_saves_still_load():
     assert HostEntry.from_dict(data).shell == "german"
     del data["shell"]
     assert HostEntry.from_dict(data).shell == DEFAULT_SHELL
+
+
+@pytest.fixture
+def host_files(tmp_path, monkeypatch):
+    """server.local gets exactly these files instead of the shipped ones."""
+    home = tmp_path / "server.local" / "home" / "admin"
+    (home / "reports").mkdir(parents=True)
+    (home / "notes.txt").write_text("remote notes", encoding="utf-8")
+    monkeypatch.setattr("horus.filesystem.seed.HOSTS_DIR", tmp_path)
+
+
+def screen_lines(window):
+    return [line.rstrip() for line in full_text(window.shell_buffer).splitlines()]
+
+
+def test_the_remote_shell_starts_in_the_users_home_on_the_host(setup, host_files):
+    window, manager = setup.connect()
+    type_line(manager, "pwd")
+    type_line(manager, "ls")
+    type_line(manager, "cat notes.txt")
+    text = full_text(window.shell_buffer)
+    assert "/home/admin" in screen_lines(window)
+    assert "notes.txt" in text and "reports" in text and "remote notes" in text
+
+
+def test_cd_moves_around_on_the_host_only(setup, host_files):
+    setup.ctx.cwd = "/system"
+    window, manager = setup.connect()
+    type_line(manager, "cd reports")
+    type_line(manager, "pwd")
+    assert "/home/admin/reports" in screen_lines(window)
+    type_line(manager, "cd /nowhere")
+    assert "cd: No such file or directory" in full_text(window.shell_buffer)
+    assert setup.ctx.cwd == "/system"
+
+
+def test_the_local_files_are_out_of_reach(setup, host_files):
+    local = InMemoryVFS()
+    local.write_file("/secret.txt", "local secret", user="root")
+    setup.ctx.fs = local
+    window, manager = setup.connect()
+    type_line(manager, "cat /secret.txt")
+    text = full_text(window.shell_buffer)
+    assert "No such file or directory" in text and "local secret" not in text
+    assert setup.ctx.fs is local
+
+
+def test_a_user_without_a_home_starts_at_the_root(setup, host_files):
+    setup.hosts.get_host("server.local").accounts = {"guest": hash_password("guest")}
+    window, _ = setup.connect("connect guest@server.local", password="guest")
+    assert window.ctx.cwd == "/"
+
+
+def test_a_host_without_files_has_an_empty_filesystem():
+    assert build_host_fs("no.such.host").list_dir("/") == []
+
+
+def test_server_local_ships_with_a_home_for_its_account():
+    fs = build_host_fs("server.local")
+    [user] = HostTable().get_host("server.local").accounts
+    assert fs.list_dir(f"/home/{user}")
+
+
+def test_the_remote_shell_has_every_file_command_of_the_os():
+    local = {name for name in registry.names() if registry.category(name) == "filesystem"}
+    assert local and local <= set(unix_commands.names())
+
+
+def test_files_can_be_changed_in_the_own_home(setup, host_files):
+    window, manager = setup.connect()
+    for line in ("mkdir -i locked", "mkdir new", "chmod 700 new", "chattr +H new", "rm notes.txt"):
+        type_line(manager, line)
+    fs = window.ctx.fs
+    assert fs.get_meta("/home/admin/locked").immutable
+    new = fs.get_meta("/home/admin/new")
+    assert (new.owner, new.permissions, new.hidden) == ("admin", "rwx------", True)
+    assert not fs.exists("/home/admin/notes.txt")
+
+
+def test_files_of_root_are_protected_from_other_users(setup, host_files):
+    window, manager = setup.connect()
+    type_line(manager, "cd /home")
+    type_line(manager, "mkdir intruder")
+    assert "permission denied" in full_text(window.shell_buffer)
+    assert not window.ctx.fs.exists("/home/intruder")
+
+
+def test_changes_stay_on_the_host_after_reconnecting(setup, host_files):
+    first, manager = setup.connect()
+    type_line(manager, "mkdir kept")
+    type_line(manager, "exit")
+    second, _ = setup.connect()
+    assert second is not first and second.ctx.fs.exists("/home/admin/kept")
+
+
+def test_encrypting_keeps_the_remote_window_in_front(setup, host_files):
+    window, manager = setup.connect()
+    with patch("pyglet.clock.schedule_interval") as schedule, patch("random.random", return_value=0.99):
+        type_line(manager, "encrypt notes.txt -k abc")
+        assert setup.screens.active is manager and window.input.busy
+        assert "encrypt" not in [p.name for p in setup.processes.list_processes()]
+        tick = schedule.call_args.args[0]
+        while window.input.busy:
+            tick(0.1)
+    assert "Encrypted: notes.txt -> notes.txt.crypt" in full_text(window.shell_buffer)
+    assert screen_lines(window)[window.shell_buffer.cursor_row] == "admin@server.local>"
+    assert window.ctx.fs.exists("/home/admin/notes.txt.crypt")

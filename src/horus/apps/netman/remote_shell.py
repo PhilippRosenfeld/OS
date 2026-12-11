@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from horus.apps.shell_window import ShellWindow
 from horus.display.screen_buffer import ScreenBuffer
+from horus.filesystem.seed import build_host_fs
 from horus.kernel.registry import Registry
 from horus.network.connection import Connection
 from horus.network.hosts import HostEntry
@@ -59,6 +60,13 @@ class RemoteShellWindow(ShellWindow):
         self.ctx.remote_host = self.host  # what the profile's commands act on
         self.ctx.user = self.ctx.effective_user = self.user
         self.ctx.users = None  # a remote user gets no rights from a local one of the same name
+        self.ctx.process_table = None  # what runs on the host doesn't show up in the local process list
+        filesystems = self.parent_ctx.host_filesystems
+        if self.host.name not in filesystems:
+            filesystems[self.host.name] = build_host_fs(self.host.name)
+        self.ctx.fs = filesystems[self.host.name]  # the host's own files -- the local ones are out of reach
+        home = f"/home/{self.user}"
+        self.ctx.cwd = home if self.ctx.fs.exists(home) else "/"
 
     def _new_surface(self, width: int, height: int) -> ScreenBuffer:
         surface = super()._new_surface(width, height)
