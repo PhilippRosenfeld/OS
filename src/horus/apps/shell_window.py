@@ -84,6 +84,16 @@ class ShellWindow(Window):
         self.shell_buffer.resize(width, height)
         self.shell_buffer.cursor_row = min(self.shell_buffer.cursor_row, height - 1)
 
+    def on_colors_changed(self, fg, bg, retroactive: bool) -> None:
+        """Follows the terminal colors like the main shell does: new output
+        in them, and with `retroactive` what is on the screen already."""
+        super().on_colors_changed(fg, bg, retroactive)
+        if self.shell_buffer is None:
+            return
+        self.shell_buffer.set_default_color(fg, bg)
+        if retroactive:
+            self.shell_buffer.recolor_all(fg, bg)
+
     def on_resume(self) -> None:
         """A screen one of our commands opened was closed -- give the shell
         the prompt handle_enter left pending."""

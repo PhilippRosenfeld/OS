@@ -1,4 +1,5 @@
 from horus.display.colors import NAMED_COLORS
+from horus.events.types import ColorsChangedEvent
 from horus.kernel.commands.command_parser import CommandArgumentParser, CommandParseError
 from horus.kernel.registry import command
 from horus.session.auth import verify_password
@@ -48,6 +49,8 @@ def color(ctx, argv: list[str]) -> None:
     if args.omnia:
         ctx.screen.recolor_all(fg, bg)
 
+    if ctx.events is not None:  # the open windows follow
+        ctx.events.publish(ColorsChangedEvent(fg=fg, bg=bg, retroactive=args.omnia))
 
 @command("su", help_text="Change yourself", category="user")
 def su(ctx, argv: list[str]) -> None:

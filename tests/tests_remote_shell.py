@@ -1,3 +1,4 @@
+from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
@@ -11,6 +12,7 @@ from horus.filesystem.backend.memory import InMemoryVFS
 from horus.filesystem.seed import build_host_fs
 from horus.hardware.spec import HardwareSpec
 from horus.kernel.commands import cmd_fs  # noqa: F401 -- registers the file commands
+from horus.kernel.commands.cmd_misc import color
 from horus.kernel.kernel import Kernel
 from horus.kernel.registry import Registry, command, registry
 from horus.network.hosts import DEFAULT_SHELL, HostEntry, HostTable
@@ -356,3 +358,11 @@ def test_encrypting_keeps_the_remote_window_in_front(setup, host_files):
     assert "Encrypted: notes.txt -> notes.txt.crypt" in full_text(window.shell_buffer)
     assert screen_lines(window)[window.shell_buffer.cursor_row] == "admin@server.local>"
     assert window.ctx.fs.exists("/home/admin/notes.txt.crypt")
+
+
+def test_a_profile_keeps_its_own_text_color_when_the_terminal_colors_change(setup, monkeypatch):
+    monkeypatch.setitem(PROFILES, DEFAULT_SHELL, replace(PROFILES[DEFAULT_SHELL], text_color=(1, 2, 3)))
+    window, _ = setup.connect()
+    color(setup.ctx, ["--fg", "white", "--bg", "magenta", "--omnia"])
+    assert window.shell_buffer.default_fg == (1, 2, 3)
+    assert window.shell_buffer.default_bg == (255, 0, 200)             # only the color the profile doesn't set follows

@@ -68,6 +68,10 @@ class RemoteShellWindow(ShellWindow):
         home = f"/home/{self.user}"
         self.ctx.cwd = home if self.ctx.fs.exists(home) else "/"
 
+    def on_colors_changed(self, fg, bg, retroactive: bool) -> None:
+        # a profile that sets its own text color keeps it
+        super().on_colors_changed(None if self.profile.text_color is not None else fg, bg, retroactive)
+
     def _new_surface(self, width: int, height: int) -> ScreenBuffer:
         surface = super()._new_surface(width, height)
         if self.profile.text_color is not None:

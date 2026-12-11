@@ -7,6 +7,14 @@ class Event:
     timestamp: datetime = field(default_factory=datetime.now, kw_only=True)
 
 @dataclass(frozen=True)
+class ColorsChangedEvent(Event):
+    """The terminal colors were changed (see the color command) -- open
+    windows follow them. A color that is None was not changed."""
+    fg: tuple[int, int, int] | None
+    bg: tuple[int, int, int] | None
+    retroactive: bool  # also recolor what is already on the screen
+
+@dataclass(frozen=True)
 class CommandExecutedEvent(Event):
     command: str
     args: list[str]

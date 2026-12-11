@@ -22,7 +22,7 @@ over the shell and switches the focus between them."""
 import pyglet
 
 from horus.display.screen_buffer import ScreenBuffer
-from horus.events.types import ProcessKilledEvent
+from horus.events.types import ColorsChangedEvent, ProcessKilledEvent
 from horus.processes.process import process as Process
 from horus.session.context import Context
 from horus.session.user import UserRole
@@ -81,6 +81,7 @@ class Window:
         self.pid: int | None = None
         self._host = None
         self._unsubscribe = None
+        self._unsubscribe_colors = None
 
     # --- hooks for programs ---
 
@@ -119,6 +120,16 @@ class Window:
     def on_resize(self) -> None:
         """Called after resize(), before the redraw."""
 
+    def on_colors_changed(self, fg: tuple[int, int, int] | None, bg: tuple[int, int, int] | None, retroactive: bool) -> None:
+        """The terminal colors were changed (see the color command): the
+        window's own default colors -- frame, title, empty space -- follow.
+        A color that is None was not changed. Programs with a content of
+        their own recolor it here too (see ShellWindow)."""
+        if fg is not None:
+            self.surface.default_fg = fg
+        if bg is not None:
+            self.surface.default_bg = bg
+
     # --- geometry ---
 
     def preferred_size(self, cols: int, rows: int) -> tuple[int, int]:
@@ -156,6 +167,8 @@ class Window:
         self.surface = self._new_surface(width, height)
         self.is_open = True
         self._start_process()
+        if self.parent_ctx.events is not None:
+            self._unsubscribe_colors = self.parent_ctx.events.subscribe(ColorsChangedEvent, self._on_colors_changed)
         if self.app_id is not None and self.parent_ctx.background_apps is not None:
             self.parent_ctx.background_apps[self.app_id] = self
         self._setup()
@@ -220,6 +233,9 @@ class Window:
         if self._unsubscribe is not None:
             self._unsubscribe()
             self._unsubscribe = None
+        if self._unsubscribe_colors is not None:
+            self._unsubscribe_colors()
+            self._unsubscribe_colors = None
         apps = self.parent_ctx.background_apps
         if apps is not None and apps.get(self.app_id) is self:
             del apps[self.app_id]
@@ -334,6 +350,11 @@ class Window:
         if self.pid is not None and table is not None and table.get_process(self.pid) is not None:
             table.remove_process(self.pid, user=self.parent_ctx.effective_user, role=UserRole.ROOT)
         self.pid = None
+
+    def _on_colors_changed(self, event: ColorsChangedEvent) -> None:
+        if self.is_open and self.surface is not None:  # a window in the background follows too
+            self.on_colors_changed(event.fg, event.bg, event.retroactive)
+            self.render()
 
     def _on_process_killed(self, event: ProcessKilledEvent) -> None:
         if event.pid == self.pid and self.is_open:

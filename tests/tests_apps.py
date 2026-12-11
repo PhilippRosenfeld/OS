@@ -9,6 +9,8 @@ from horus.apps.window_manager import WindowManager, is_switch_key, show_app, sh
 from horus.display.colors import NAMED_COLORS
 from horus.display.screen_buffer import ScreenBuffer
 from horus.events.bus import EventBus
+from horus.events.types import ColorsChangedEvent
+from horus.kernel.commands.cmd_misc import color
 from horus.kernel.kernel import Kernel
 from horus.kernel.registry import Registry, command
 from horus.processes.processTable import ProcessTable
@@ -631,3 +633,47 @@ def test_netman_command_rejects_arguments_without_opening_a_window():
     netman(desk.ctx, ["--bogus"])
     assert desk.screens.active is desk.shell
     assert desk.table.list_processes() == []
+
+
+# --- the color command reaches the open windows ---
+
+GREEN, WHITE = NAMED_COLORS["green"], NAMED_COLORS["white"]
+
+
+def test_color_omnia_recolors_an_open_window_too():
+    desk = Desktop()
+    window, manager = desk.open(width=40, height=12)
+    type_line(manager, "greet")
+    color(desk.ctx, ["--fg", "white", "--omnia"])
+    assert window.shell_buffer.get_cell(0, 0).fg_color == WHITE        # what was written before
+    assert window.shell_buffer.default_fg == WHITE                     # what is written from now on
+    x, y, _, _ = window.content_rect
+    assert window.surface.get_cell(x, y).fg_color == WHITE             # and what is drawn
+    assert window.surface.default_fg == WHITE                          # frame and title
+
+
+def test_color_without_omnia_only_changes_what_is_written_next_in_a_window():
+    desk = Desktop()
+    window, manager = desk.open(width=40, height=12)
+    type_line(manager, "greet")
+    color(desk.ctx, ["--fg", "white"])
+    assert window.shell_buffer.get_cell(0, 0).fg_color == GREEN
+    assert window.shell_buffer.default_fg == WHITE
+
+
+def test_color_reaches_a_window_running_in_the_background():
+    desk = Desktop()
+    window, manager = desk.open(width=40, height=12, keep_running=True)
+    window.close()                                                      # hidden, still running
+    assert not window.attached
+    color(desk.ctx, ["--bg", "magenta", "--fg", "white", "--omnia"])
+    assert window.shell_buffer.default_fg == WHITE
+    assert window.shell_buffer.default_bg == NAMED_COLORS["magenta"]
+
+
+def test_a_closed_window_no_longer_listens_for_colors():
+    desk = Desktop()
+    window, manager = desk.open(width=40, height=12)
+    window.quit()
+    assert desk.bus._get_handlers(ColorsChangedEvent) == []
+    color(desk.ctx, ["--fg", "white", "--omnia"])                      # nothing left to recolor, must not fail
