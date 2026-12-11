@@ -124,7 +124,7 @@ class InMemoryVFS(VFS):
             existing.content = content
             existing.meta.size = len(content)
 
-    def mkdir(self, path: str, user: str, hidden: bool = False, protected: bool = False) -> None:
+    def mkdir(self, path: str, user: str, hidden: bool = False, protected: bool = False, immutable: bool = False) -> None:
         """Creates a directory at the given path."""
         parent, name = self._parent_and_name(path)
         if name in parent.children:
@@ -132,7 +132,7 @@ class InMemoryVFS(VFS):
 
         require_write(parent.meta, user, path)
 
-        meta = Node(name=name, type=NodeType.DIRECTORY, owner=user, hidden=hidden, protected=protected)
+        meta = Node(name=name, type=NodeType.DIRECTORY, owner=user, hidden=hidden, protected=protected, immutable=immutable)
         parent.children[name] = _TreeNode(meta)
 
     def get_meta(self, path: str) -> None:

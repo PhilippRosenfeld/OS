@@ -99,7 +99,6 @@ def test_mkdir_inside_a_protected_directory_needs_root(shell):
     assert not fs.exists("/home/vault/x")
 
 
-@pytest.mark.xfail(strict=True, reason="bug: mkdir passes immutable= but InMemoryVFS.mkdir doesn't accept it")
 def test_mkdir_works_on_the_in_memory_backend_too():
     fs = InMemoryVFS()
     fs.mkdir("/home", user="root")
