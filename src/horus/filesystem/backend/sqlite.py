@@ -3,7 +3,7 @@ from datetime import datetime
 from pathlib import Path
 
 from horus.filesystem.cipher import decrypt_bytes, encrypt_bytes
-from horus.filesystem.node import Node, NodeType
+from horus.filesystem.node import DirectoryNotEmptyError, Node, NodeType
 from horus.filesystem.path_utils import resolve_path as _resolve_path
 from horus.filesystem.permissions import octal_to_permissions, require_metadata_change, require_read, require_write, require_write_encrypted
 from horus.filesystem.vfs import VFS
@@ -233,7 +233,7 @@ class SQLiteVFS(VFS):
                 "SELECT COUNT(*) AS n FROM nodes WHERE parent_path = ?", (path,)
             ).fetchone()
             if children["n"] > 0:
-                raise OSError(f"Directory not empty: {path}")
+                raise DirectoryNotEmptyError(path)
 
         self._conn.execute("DELETE FROM nodes WHERE path = ?", (path,))
         self._conn.commit()

@@ -8,7 +8,7 @@ import pyglet
 
 from horus.filesystem.cipher import WrongKeyError
 from horus.filesystem.file_types import FILE_TYPES
-from horus.filesystem.node import NodeType, ProtectedFileError
+from horus.filesystem.node import DirectoryNotEmptyError, NodeType, ProtectedFileError
 from horus.filesystem.permissions import AccessDeniedError
 from horus.kernel.commands.command_parser import CommandArgumentParser, CommandParseError
 from horus.kernel.registry import command
@@ -333,6 +333,8 @@ def rm(ctx, argv: list[str]) -> None:
         ctx.write_line(f"Removed: {args.path[0]}")
     except FileNotFoundError:
         ctx.write_line(f"rm: cannot remove '{args.path[0]}': No such file or directory")
+    except DirectoryNotEmptyError:
+        ctx.write_line(f"rm: cannot remove '{args.path[0]}': Directory not empty")
     except ProtectedFileError:
         ctx.write_line(f"rm: cannot remove '{args.path[0]}': File is protected")
     except AccessDeniedError:

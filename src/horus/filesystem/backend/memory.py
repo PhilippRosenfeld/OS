@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from horus.filesystem.cipher import decrypt_bytes, encrypt_bytes
-from horus.filesystem.node import Node, NodeType
+from horus.filesystem.node import DirectoryNotEmptyError, Node, NodeType
 from horus.filesystem.path_utils import resolve_path as _resolve_path
 from horus.filesystem.permissions import octal_to_permissions, require_metadata_change, require_read, require_write, require_write_encrypted
 from horus.filesystem.vfs import VFS
@@ -158,7 +158,7 @@ class InMemoryVFS(VFS):
         require_write(node.meta, user, path)
 
         if node.meta.type == NodeType.DIRECTORY and node.children:
-            raise OSError(f"Directory not empty: {path}")
+            raise DirectoryNotEmptyError(path)
 
         parent, name = self._parent_and_name(path)
         del parent.children[name]

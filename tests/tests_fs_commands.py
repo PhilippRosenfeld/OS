@@ -131,12 +131,11 @@ def test_rm_of_someone_elses_file_is_denied(shell):
     assert fs.exists("/home/root.txt")
 
 
-@pytest.mark.xfail(strict=True, reason="bug: rm doesn't catch OSError('Directory not empty')")
 def test_rm_of_a_non_empty_directory_is_reported(shell):
     run, _, fs = shell
     fs.mkdir("/home/full", user="root")
     fs.write_file("/home/full/a.txt", "hi", user="root")
-    assert "rm: cannot remove 'full'" in run(rm, "full")
+    assert "rm: cannot remove 'full': Directory not empty" in run(rm, "full")
     assert fs.exists("/home/full/a.txt")
 
 
