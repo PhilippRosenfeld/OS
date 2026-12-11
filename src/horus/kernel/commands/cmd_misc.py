@@ -39,12 +39,15 @@ def color(ctx, argv: list[str]) -> None:
         return
 
     if fg is None and bg is None:
+        ctx.write_line(_color_parser.format_usage().strip())
+        ctx.write_line(f"Colors: {', '.join(NAMED_COLORS)}")
         return
 
     ctx.screen.set_default_color(fg, bg)
 
     if args.omnia:
         ctx.screen.recolor_all(fg, bg)
+
 
 @command("su", help_text="Change yourself", category="user")
 def su(ctx, argv: list[str]) -> None:

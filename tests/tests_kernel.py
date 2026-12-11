@@ -365,11 +365,14 @@ def test_color_with_omnia_recolors_existing_cells_including_scrollback():
     assert buffer._scrollback[0][0].fg_color == NAMED_COLORS["cyan"]
 
 
-def test_color_with_no_arguments_is_a_no_op():
-    ctx, buffer = make_context()
-    original_fg = buffer.default_fg
+def test_color_with_no_arguments_shows_its_usage_and_the_colors():
+    ctx, buffer = make_context(cols=60)
+    original = (buffer.default_fg, buffer.default_bg)
     color(ctx, [])
-    assert buffer.default_fg == original_fg
+    text = full_text(buffer)
+    assert "usage: color" in text
+    assert all(name in text for name in NAMED_COLORS)
+    assert (buffer.default_fg, buffer.default_bg) == original
 
 
 # --- su command ---
