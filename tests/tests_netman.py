@@ -771,3 +771,74 @@ def test_scan_needs_netd(pinger):
     run, _, _, kill_netd = pinger
     kill_netd()
     assert "netd is not running" in run("scan 192.168.1.23")
+
+
+# --- nslookup and the DNS server ---
+
+def test_nslookup_resolves_a_name_and_names_the_server(pinger):
+    run, _, _, _ = pinger
+    out = run("nslookup files.test")
+    assert "Server:  gateway [192.168.1.10]" in out and "files.test has address 192.168.1.5" in out
+
+
+def test_nslookup_resolves_an_address_back_to_its_name(pinger):
+    run, _, _, _ = pinger
+    assert "192.168.1.5 has name files.test" in run("nslookup 192.168.1.5")
+
+
+@pytest.mark.parametrize("target", ["nowhere.test", "10.9.9.9"])
+def test_nslookup_of_something_unknown_is_an_error(pinger, target):
+    run, _, _, _ = pinger
+    out = run(f"nslookup {target}")
+    assert f"nslookup: unknown host '{target}'" in out and "Server:" not in out
+
+
+def test_nslookup_needs_netd_and_one_argument(pinger):
+    run, _, _, kill_netd = pinger
+    assert "Usage: nslookup <hostname_or_ip>" in run("nslookup")
+    kill_netd()
+    assert "netd is not running" in run("nslookup files.test")
+    assert "netd is not running" in run("nslookup 192.168.1.5")
+
+
+def test_without_a_reachable_dns_server_names_fail_but_addresses_still_work(pinger):
+    run, _, hosts, _ = pinger
+    hosts.get_host("gateway").online = False
+    assert "nslookup: DNS server 192.168.1.10 is not reachable" in run("nslookup files.test")
+    assert "nslookup: DNS server 192.168.1.10 is not reachable" in run("nslookup 192.168.1.5")
+    assert "ping: cannot resolve 'files.test': DNS server 192.168.1.10 is not reachable" in run("ping files.test")
+    assert "traceroute: cannot resolve 'files.test': DNS server" in run("traceroute files.test")
+    assert replies(run("ping 192.168.1.5 1")) == 1
+
+
+def test_set_dns_takes_a_host_name_or_an_address(pinger):
+    run, _, _, _ = pinger
+    assert "DNS server set to 192.168.1.5." in run("set-dns files.test")
+    assert "Server:  files.test [192.168.1.5]" in run("nslookup files.test")
+    assert "DNS server set to 192.168.1.23." in run("set-dns 192.168.1.23")
+    assert "Server:  server.local [192.168.1.23]" in run("nslookup files.test")
+
+
+def test_a_dns_server_that_goes_offline_takes_name_resolution_with_it(pinger):
+    run, _, hosts, _ = pinger
+    run("set-dns files.test")
+    hosts.get_host("files.test").online = False
+    assert "cannot resolve 'server.local': DNS server 192.168.1.5 is not reachable" in run("ping server.local")
+    assert replies(run("ping 192.168.1.10 1")) == 1
+
+
+@pytest.mark.parametrize("line,message", [
+    ("set-dns", "Usage: set-dns <host_or_ip>"),
+    ("set-dns nowhere.test", "Unknown host or invalid IP address: nowhere.test"),
+    ("set-dns 300.1.1.1", "Unknown host or invalid IP address: 300.1.1.1"),
+])
+def test_set_dns_refuses_bad_input_and_changes_nothing(pinger, line, message):
+    run, _, _, _ = pinger
+    assert message in run(line)
+    assert "Server:  gateway [192.168.1.10]" in run("nslookup files.test")
+
+
+def test_set_dns_needs_netd(pinger):
+    run, _, _, kill_netd = pinger
+    kill_netd()
+    assert "netd is not running" in run("set-dns 192.168.1.23")

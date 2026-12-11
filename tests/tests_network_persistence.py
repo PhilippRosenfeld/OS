@@ -25,16 +25,16 @@ def start_system(tmp_path, save=None):
     entry per save. `save` replaces the real save function."""
     hardware_path, network_path = tmp_path / "hardware.json", tmp_path / "network.json"
     hardware = HardwareSpec.load(hardware_path)
-    hosts, gateway = load_network(network_path)
+    hosts, gateway, dns_server = load_network(network_path)
     processes = ProcessTable()
     processes.add_process(Process(name="netd", pid=0, owner="root"))
-    netd = NetDaemon(hardware, processes, hosts=hosts, gateway=gateway)
+    netd = NetDaemon(hardware, processes, hosts=hosts, gateway=gateway, dns_server=dns_server)
     saved = []
 
     def save_config():
         saved.append(True)
         hardware.save(hardware_path)
-        save_network(network_path, hosts, netd.gateway)
+        save_network(network_path, hosts, netd.gateway, netd.dns_server)
 
     buffer = ScreenBuffer(100, 40)
     ctx = Context(session_id="s", user="root", cwd="/", screen=buffer, hardware=hardware, netd=netd,
@@ -54,13 +54,13 @@ def test_the_host_table_survives_a_round_trip_with_its_services(tmp_path):
     path = tmp_path / "network.json"
     hosts = HostTable()
     hosts.add_host("pc.local", "192.168.1.50", latency_ms=7.0, online=False)
-    save_network(path, hosts, "192.168.1.23")
+    save_network(path, hosts, "192.168.1.23", "192.168.1.30")
 
-    loaded, gateway = load_network(path)
+    loaded, gateway, dns_server = load_network(path)
 
     assert loaded.list_hosts() == hosts.list_hosts()
     assert loaded.get_host("server.local").services == hosts.get_host("server.local").services
-    assert gateway == "192.168.1.23"
+    assert (gateway, dns_server) == ("192.168.1.23", "192.168.1.30")
 
 
 def test_a_deleted_standard_host_stays_deleted(tmp_path):
@@ -69,14 +69,14 @@ def test_a_deleted_standard_host_stays_deleted(tmp_path):
     hosts.remove_host("server.local")
     save_network(path, hosts, None)
 
-    loaded, _ = load_network(path)
+    loaded, _, _ = load_network(path)
 
     assert [h.name for h in loaded.list_hosts()] == ["gateway", "mainframe.corp"]
 
 
 def test_without_a_save_the_standard_hosts_are_used(tmp_path):
-    hosts, gateway = load_network(tmp_path / "missing.json")
-    assert hosts.list_hosts() == HostTable().list_hosts() and gateway is None
+    hosts, gateway, dns_server = load_network(tmp_path / "missing.json")
+    assert hosts.list_hosts() == HostTable().list_hosts() and gateway is None and dns_server is None
 
 
 @pytest.mark.parametrize("content", [
@@ -88,12 +88,13 @@ def test_without_a_save_the_standard_hosts_are_used(tmp_path):
     '{"hosts": {"a": {}}}',
     '{"hosts": {"a": {"name": "a", "ip": "nonsense"}}}',
     '{"hosts": {}, "gateway": "nonsense"}',
+    '{"hosts": {}, "dns_server": "nonsense"}',
 ])
 def test_a_corrupt_network_save_falls_back_to_the_defaults(tmp_path, content):
     path = tmp_path / "network.json"
     path.write_text(content, encoding="utf-8")
-    hosts, gateway = load_network(path)
-    assert hosts.list_hosts() == HostTable().list_hosts() and gateway is None
+    hosts, gateway, dns_server = load_network(path)
+    assert hosts.list_hosts() == HostTable().list_hosts() and gateway is None and dns_server is None
 
 
 @pytest.mark.parametrize("content", ["", "not json", "[]", "{}"])
@@ -106,15 +107,15 @@ def test_a_corrupt_hardware_save_falls_back_to_the_defaults(tmp_path, content):
 def test_a_host_saved_without_the_newer_fields_still_loads(tmp_path):
     path = tmp_path / "network.json"
     path.write_text(json.dumps({"hosts": {"old.test": {"name": "old.test", "ip": "10.0.0.1"}}}), encoding="utf-8")
-    hosts, gateway = load_network(path)
+    hosts, gateway, dns_server = load_network(path)
     entry = hosts.get_host("old.test")
-    assert entry.services == () and entry.online and gateway is None
+    assert entry.services == () and entry.online and gateway is None and dns_server is None
 
 
 def test_changes_made_in_netman_are_still_there_after_a_restart(tmp_path):
     run, *_ = start_system(tmp_path)
     for line in ["set-ip eth0 192.168.1.99", "set-mask eth0 16", "speed eth0 500 50", "down eth0",
-                 "set-gw 192.168.1.23", "host-add pc.local 192.168.1.50", "host-del mainframe.corp"]:
+                 "set-gw 192.168.1.23", "set-dns 192.168.1.23", "host-add pc.local 192.168.1.50", "host-del mainframe.corp"]:
         run(line)
 
     _, hardware, hosts, netd, _ = start_system(tmp_path)
@@ -123,12 +124,14 @@ def test_changes_made_in_netman_are_still_there_after_a_restart(tmp_path):
     assert (eth0.ip_address, eth0.netmask_length, eth0.enabled) == ("192.168.1.99", 16, False)
     assert (eth0.link_speed_down_mbps, eth0.link_speed_up_mbps) == (500, 50)
     assert netd.gateway == "192.168.1.23"
+    assert netd.dns_server == "192.168.1.23"
     assert [h.name for h in hosts.list_hosts()] == ["gateway", "pc.local", "server.local"]
 
 
 @pytest.mark.parametrize("line", [
     "up eth0", "down eth0", "set-ip eth0 192.168.1.99", "set-mask eth0 16", "speed eth0 5 5",
-    "set-gw 192.168.1.23", "host-add pc.local 192.168.1.50", "host-del server.local",
+    "set-gw 192.168.1.23", "set-dns 192.168.1.23", "set-dns server.local", "host-add pc.local 192.168.1.50",
+    "host-del server.local",
 ])
 def test_every_change_is_saved_right_away(tmp_path, line):
     run, hardware, _, _, saved = start_system(tmp_path)
@@ -139,7 +142,7 @@ def test_every_change_is_saved_right_away(tmp_path, line):
 
 @pytest.mark.parametrize("line", [
     "set-ip eth0 nonsense", "up wlan9", "host-add server.local 192.168.1.50", "host-del nowhere.test",
-    "hosts", "status",
+    "hosts", "status", "set-dns nowhere.test", "set-dns 300.1.1.1", "nslookup server.local",
 ])
 def test_nothing_is_saved_when_nothing_changes(tmp_path, line):
     run, _, _, _, saved = start_system(tmp_path)

@@ -116,6 +116,15 @@ def set_mask(ctx, argv):
     if gateway is not None and not _reachable(ctx, gateway):
         ctx.write_line(f"Warning: gateway {gateway} is no longer in any local network -- "
                        "everything outside is unreachable.")
+        
+@command("set-dns", help_text="Set the DNS server for hostname resolution", target=netman_commands)
+def set_dns(ctx, argv):
+    if len(argv) != 1:
+        ctx.write_line("Usage: set-dns <host_or_ip>")
+        return
+    dns_server = _configure(ctx, lambda netd: netd.set_dns_server(argv[0]))
+    if dns_server is not None:
+        ctx.write_line(f"DNS server set to {dns_server}.")
 
 @command("speed", help_text="Set the speed of the specified network interface", target=netman_commands)
 def speed(ctx, argv):
@@ -448,6 +457,35 @@ def connect(ctx, argv):
 
     ctx.write_line(f"Password for {user}@{host}:")
     ctx.request_input(login, masked=True)
+
+@command("nslookup", help_text="Resolve a hostname to an IP address or vice versa", target=netman_commands)
+def nslookup(ctx, argv):
+    if len(argv) != 1:
+        ctx.write_line("Usage: nslookup <hostname_or_ip>")
+        return
+
+    if ctx.netd is None or not ctx.netd.is_running():
+        ctx.write_line("Error: netd is not running.")
+        return
+
+    target = argv[0]
+    try:
+        answer = ctx.netd.reverse_resolve(target) if is_valid_ip(target) else ctx.netd.resolve(target)
+    except NetdError as error:
+        ctx.write_line(f"nslookup: {error}")
+        return
+    if answer is None:
+        ctx.write_line(f"nslookup: unknown host '{target}'")
+        return
+
+    server = ctx.netd.dns_server
+    entry = ctx.netd.dns.get_host_by_ip(server) if server is not None else None
+    if server is None:
+        server_line = "none (host table)"
+    else:
+        server_line = f"{entry.name} [{server}]" if entry is not None else server
+    ctx.write_line(f"Server:  {server_line}")
+    ctx.write_line(f"{target} has name {answer}" if is_valid_ip(target) else f"{target} has address {answer}")
 
 def _route_table(ctx):
     for line in route_table_lines(ctx.hardware, ctx.netd):
