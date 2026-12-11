@@ -16,7 +16,79 @@ class HostNotFoundError(HostError):
     def __init__(self, hostname):
         super().__init__(f"Host '{hostname}' not found.")
         
-        
+FIREWALL_ACTIONS = ("allow", "deny", "reject")
+
+
+@dataclass(frozen=True)
+class FirewallRule:
+    """Represents a firewall rule."""
+    protocol: str                 # "tcp" | "udp"
+    port: int                     # PORT_MIN..PORT_MAX
+    action: str                   # "allow" | "deny" | "reject"
+    source: str | None = None          # optional source IP address or subnet
+    
+    def __post_init__(self) -> None:
+        if self.protocol not in PROTOCOLS:
+            raise ValueError(f"unknown protocol '{self.protocol}' (expected one of {', '.join(PROTOCOLS)})")
+        if not PORT_MIN <= self.port <= PORT_MAX:
+            raise ValueError(f"port {self.port} out of range {PORT_MIN}-{PORT_MAX}")
+        if self.action not in FIREWALL_ACTIONS:
+            raise ValueError(f"unknown action '{self.action}' (expected one of {', '.join(FIREWALL_ACTIONS)})")
+
+    def to_dict(self) -> dict:
+        return {
+            "protocol": self.protocol,
+            "port": self.port,
+            "action": self.action,
+            "source": self.source,
+        }
+    
+    @classmethod
+    def from_dict(cls, data: dict) -> "FirewallRule":
+        return cls(**data)
+      
+@dataclass(frozen=True)
+class Firewall:
+    """A firewall: rules that are checked in order, the first one that fits
+    decides; if none does, the policy does. Immutable -- a change makes a new
+    firewall (see with_rule), so hosts never share a firewall by accident."""
+    rules: tuple[FirewallRule, ...] = ()
+    policy: str = "deny"  # what happens to traffic no rule fits: "allow" | "deny" | "reject"
+
+    def __post_init__(self) -> None:
+        if self.policy not in FIREWALL_ACTIONS:
+            raise ValueError(f"unknown policy '{self.policy}' (expected one of {', '.join(FIREWALL_ACTIONS)})")
+        object.__setattr__(self, "rules", tuple(self.rules))  # a list is fine as input
+
+    def with_rule(self, rule: FirewallRule, position: int | None = None) -> "Firewall":
+        """A copy with `rule` added at the end, or at `position` (0 = checked first)."""
+        rules = list(self.rules)
+        rules.insert(len(rules) if position is None else position, rule)
+        return replace(self, rules=tuple(rules))
+
+    def without_rule(self, index: int) -> "Firewall":
+        """A copy without the rule at `index`. Raises IndexError if there is none."""
+        if not 0 <= index < len(self.rules):
+            raise IndexError(f"no rule {index}")
+        return replace(self, rules=self.rules[:index] + self.rules[index + 1:])
+
+    def check(self, protocol: str, port: int, source: str | None = None) -> str:
+        """What happens to traffic of `protocol` to `port` from `source`: "allow",
+        "deny" (dropped silently) or "reject" (refused)."""
+        for rule in self.rules:
+            if rule.protocol == protocol and rule.port == port and (rule.source is None or rule.source == source):
+                return rule.action
+        return self.policy
+
+    def to_dict(self) -> dict:
+        return {"rules": [rule.to_dict() for rule in self.rules], "policy": self.policy}
+
+    @classmethod
+    def from_dict(cls, data: dict) -> "Firewall":
+        return cls(rules=tuple(FirewallRule.from_dict(rule) for rule in data.get("rules", [])),
+                   policy=data.get("policy", "deny"))
+
+
 @dataclass(frozen=True)
 class Service:
     """Represents a network service."""
@@ -52,6 +124,7 @@ class HostEntry:
     services: tuple[Service, ...] = ()  # tuple of Service instances, default is empty
     shell: str = DEFAULT_SHELL  # which remote shell it runs (see apps.netman.remote_profiles)
     accounts: dict[str, str] = field(default_factory=dict)  # who may log in: user name -> password hash
+    firewall: Firewall | None = None  # optional firewall rules for this host
 
     def __post_init__(self) -> None:
         if not is_valid_ip(self.ip):
@@ -70,6 +143,7 @@ class HostEntry:
             "services": [s.to_dict() for s in self.services],
             "shell": self.shell,
             "accounts": dict(self.accounts),
+            "firewall": self.firewall.to_dict() if self.firewall is not None else None,
         }
         
     @classmethod
@@ -87,11 +161,12 @@ class HostEntry:
             services=services,
             shell=data.get("shell", DEFAULT_SHELL),
             accounts=dict(accounts),
+            firewall=Firewall.from_dict(data.get("firewall", {})) if data.get("firewall") is not None else None,
         )
         
 STANDARD_HOSTS = {
     "gateway": HostEntry(name="gateway", ip="192.168.1.10", latency_ms=10.0, online=True, services=(Service(protocol="tcp", port=80, name="http"), Service(protocol="tcp", port=443, name="https"))),
-    "server.local": HostEntry(name="server.local", ip="192.168.1.23", latency_ms=50.0, online=True, services=(Service(protocol="tcp", port=22, name="ssh"), Service(protocol="tcp", port=80, name="http")), accounts={"admin": hash_password("letmein")}),
+    "server.local": HostEntry(name="server.local", ip="192.168.1.23", latency_ms=50.0, online=True, services=(Service(protocol="tcp", port=22, name="ssh"), Service(protocol="tcp", port=80, name="http")), accounts={"admin": hash_password("letmein")}, firewall=Firewall(rules=[FirewallRule(protocol="tcp", port=22, action="allow")], policy="allow")),
     "mainframe.corp": HostEntry(name="mainframe.corp", ip="172.16.4.10", latency_ms=150.0, online=True, services=(Service(protocol="tcp", port=23, name="telnet"), Service(protocol="tcp", port=443, name="https"))),
 }
         
