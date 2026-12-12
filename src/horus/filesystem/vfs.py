@@ -44,6 +44,12 @@ class VFS(ABC):
         pass
 
     @abstractmethod
+    def set_owner(self, path: str, owner: str) -> None:
+        """Hands `path` to `owner`, without any permission check -- for setting
+        up a filesystem, no command offers this."""
+        pass
+
+    @abstractmethod
     def set_attributes(self, path: str, user: str, protected: bool = None,
                         hidden: bool = None, immutable: bool = None) -> None:
         """Updates only the attributes explicitly passed (non-None)."""

@@ -10,7 +10,7 @@ from horus.events.bus import EventBus
 from horus.events.system_log import SystemLog
 from horus.filesystem.backend.sqlite import SQLiteVFS
 from horus.filesystem.disk_usage import ensure_mount_points
-from horus.filesystem.seed import seed_minimal
+from horus.filesystem.seed import open_host_fs, seed_minimal
 from horus.hardware.spec import HardwareSpec
 from horus.kernel.commands.cmd_menu import horus_menu, open_settings_menu
 from horus.kernel.kernel import Kernel
@@ -23,6 +23,7 @@ from horus.paths import (
     BOOT_PROGRESS_PATH,
     DATA_DIR,
     HARDWARE_SPEC_PATH,
+    HOST_SAVES_DIR,
     NETWORK_SPEC_PATH,
     SAVES_DIR,
     SOUNDS_DIR,
@@ -181,6 +182,7 @@ def main() -> None:
         clipboard=window.clipboard,
         netd=netd,
         save_network=save_network_config,
+        open_host_fs=lambda host_name: open_host_fs(host_name, HOST_SAVES_DIR),
     )
 
     def on_submit(line: str) -> None:

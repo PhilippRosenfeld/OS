@@ -170,6 +170,12 @@ class InMemoryVFS(VFS):
         require_metadata_change(node.meta, user, path)
         node.meta.permissions = octal_to_permissions(mode)
 
+    def set_owner(self, path: str, owner: str) -> None:
+        node = self._walk(path)
+        if node is None:
+            raise FileNotFoundError(path)
+        node.meta.owner = owner
+
     def set_attributes(self, path: str, user: str, protected: bool = None,
                         hidden: bool = None, immutable: bool = None) -> None:
         node = self._walk(path)

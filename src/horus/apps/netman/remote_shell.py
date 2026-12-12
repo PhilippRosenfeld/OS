@@ -63,7 +63,8 @@ class RemoteShellWindow(ShellWindow):
         self.ctx.process_table = None  # what runs on the host doesn't show up in the local process list
         filesystems = self.parent_ctx.host_filesystems
         if self.host.name not in filesystems:
-            filesystems[self.host.name] = build_host_fs(self.host.name)
+            open_fs = self.parent_ctx.open_host_fs or build_host_fs
+            filesystems[self.host.name] = open_fs(self.host.name)
         self.ctx.fs = filesystems[self.host.name]  # the host's own files -- the local ones are out of reach
         home = f"/home/{self.user}"
         self.ctx.cwd = home if self.ctx.fs.exists(home) else "/"

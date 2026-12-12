@@ -257,6 +257,12 @@ class SQLiteVFS(VFS):
         )
         self._conn.commit()
 
+    def set_owner(self, path: str, owner: str) -> None:
+        if self._fetch(path) is None:
+            raise FileNotFoundError(path)
+        self._conn.execute("UPDATE nodes SET owner = ? WHERE path = ?", (owner, path))
+        self._conn.commit()
+
     def set_attributes(self, path: str, user: str, protected: bool = None,
                         hidden: bool = None, immutable: bool = None) -> None:
         row = self._fetch(path)
