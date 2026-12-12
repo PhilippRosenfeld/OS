@@ -720,3 +720,18 @@ def test_empty_directory_and_sibling_with_shared_prefix_are_not_mixed_up(fs):
     fs.write_file("/data2/f.txt", "f" * 9, user=ROOT)
     assert fs.get_meta("/data").size == 0
     assert fs.get_meta("/data2").size == 9
+
+
+@pytest.mark.parametrize("backend", ["memory", "sqlite"])
+def test_nothing_can_be_created_inside_a_file(backend, tmp_path):
+    fs = InMemoryVFS() if backend == "memory" else SQLiteVFS(tmp_path / "fs.db")
+    fs.write_file("/file.txt", "text", user="root")
+
+    with pytest.raises(NotADirectoryError):
+        fs.mkdir("/file.txt/sub", user="root")
+    with pytest.raises(NotADirectoryError):
+        fs.write_file("/file.txt/other", "x", user="root")
+
+    assert not fs.exists("/file.txt/sub") and not fs.exists("/file.txt/other")
+    if backend == "sqlite":
+        fs.close()

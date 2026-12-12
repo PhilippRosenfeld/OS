@@ -108,6 +108,15 @@ class SQLiteVFS(VFS):
             raise ValueError("Cannot resolve parent of root")
         return "/" + "/".join(segments[:-1])
 
+    def _fetch_parent_dir(self, parent_path: str) -> sqlite3.Row:
+        """Internal: the row of the directory something is to be created in."""
+        row = self._fetch(parent_path)
+        if row is None:
+            raise FileNotFoundError(f"no such directory: {parent_path}")
+        if row["type"] != NodeType.DIRECTORY.value:
+            raise NotADirectoryError(parent_path)
+        return row
+
     # --- path handling ---
 
     def resolve_path(self, path: str, cwd: str) -> str:
@@ -156,9 +165,7 @@ class SQLiteVFS(VFS):
         protected only takes effect when creating a new file -- rewriting an
         existing file's content never changes its protected status."""
         parent_path = self._parent_path(path)
-        parent_row = self._fetch(parent_path)
-        if parent_row is None:
-            raise FileNotFoundError(f"no such directory: {parent_path}")
+        parent_row = self._fetch_parent_dir(parent_path)
 
         parent_node = self._row_to_node(parent_row)
         name = path.rsplit("/", 1)[-1]
@@ -188,9 +195,7 @@ class SQLiteVFS(VFS):
     def mkdir(self, path: str, user: str, hidden: bool = False, protected: bool = False, immutable: bool = False) -> None:
         """Creates a directory at the given path."""
         parent_path = self._parent_path(path)
-        parent_row = self._fetch(parent_path)
-        if parent_row is None:
-            raise FileNotFoundError(f"no such directory: {parent_path}")
+        parent_row = self._fetch_parent_dir(parent_path)
         if self.exists(path):
             raise FileExistsError(path)
 
