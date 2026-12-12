@@ -412,7 +412,8 @@ class InputHandler:
 
     def _handle_key(self, symbol: int, modifiers: int) -> None:
         """Handles key presses pyglet doesn't model as a text motion: Insert, Delete..."""
-        logger.debug(f"INPUT: Symbol='{symbol}', modifiers='{modifiers}'")
+        if not self.masked:  # the keys would spell out the password
+            logger.debug(f"INPUT: Symbol='{symbol}', modifiers='{modifiers}'")
         ctrl_held = bool(modifiers & pyglet.window.key.MOD_CTRL)
 
         if self.busy:
@@ -483,7 +484,8 @@ class InputHandler:
     def _handle_enter(self):
         """Handles enter key presses. Leaves writing the prompt for the next line to
         start_line() -- see its docstring for why that's the caller's decision."""
-        logger.debug(f"INPUT: 'enter', Current Line='{self.current_line}")
+        logged_line = "<masked>" if self.masked else self.current_line
+        logger.debug(f"INPUT: 'enter', Current Line='{logged_line}'")
         if self.busy:
             return
         self._clear_selection()  # the submitted line stays on screen -- not highlighted

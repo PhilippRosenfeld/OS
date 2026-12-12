@@ -1,3 +1,5 @@
+import logging
+
 import pyglet
 import pytest
 
@@ -414,3 +416,38 @@ def test_tab_is_disabled_while_masked():
     handler._handle_text("p")
     handler._handle_key(key.TAB, 0)
     assert handler.current_line == "p"
+
+
+# --- what typing leaves in the debug log ---
+
+def debug_messages(caplog, handler, line):
+    """Types `line` and presses Enter, returns what was logged on the way."""
+    caplog.clear()
+    with caplog.at_level(logging.DEBUG, logger="horus.shell.input_handler"):
+        for char in line:
+            handler._handle_key(ord(char), 0)
+            handler._handle_text(char)
+        handler._handle_enter()
+    return [record.getMessage() for record in caplog.records]
+
+
+def test_a_password_never_reaches_the_log(caplog):
+    handler, _ = make()
+    entered = []
+    handler.request_line(entered.append, masked=True)
+
+    messages = debug_messages(caplog, handler, "s3cret")
+
+    assert entered == ["s3cret"]
+    assert not any("s3cret" in message or "Symbol=" in message for message in messages)
+
+
+def test_what_is_typed_otherwise_is_still_logged(caplog):
+    handler, _ = make()
+    handler.request_line(lambda line: None, masked=True)
+    handler._handle_enter()  # the masked prompt is over
+
+    messages = debug_messages(caplog, handler, "ls")
+
+    assert f"INPUT: Symbol='{ord('l')}', modifiers='0'" in messages
+    assert "INPUT: 'enter', Current Line='ls'" in messages
