@@ -131,7 +131,7 @@ def test_changes_made_in_netman_are_still_there_after_a_restart(tmp_path):
 @pytest.mark.parametrize("line", [
     "up eth0", "down eth0", "set-ip eth0 192.168.1.99", "set-mask eth0 16", "speed eth0 5 5",
     "set-gw 192.168.1.23", "set-dns 192.168.1.23", "set-dns server.local", "host-add pc.local 192.168.1.50",
-    "host-del server.local",
+    "host-del server.local", "fw server.local deny 80", "fw server.local del 1", "fw server.local policy deny",
 ])
 def test_every_change_is_saved_right_away(tmp_path, line):
     run, hardware, _, _, saved = start_system(tmp_path)
@@ -143,11 +143,24 @@ def test_every_change_is_saved_right_away(tmp_path, line):
 @pytest.mark.parametrize("line", [
     "set-ip eth0 nonsense", "up wlan9", "host-add server.local 192.168.1.50", "host-del nowhere.test",
     "hosts", "status", "set-dns nowhere.test", "set-dns 300.1.1.1", "nslookup server.local",
+    "fw server.local", "fw server.local del 9",
 ])
 def test_nothing_is_saved_when_nothing_changes(tmp_path, line):
     run, _, _, _, saved = start_system(tmp_path)
     run(line)
     assert saved == []
+
+
+def test_firewall_changes_are_still_there_after_a_restart(tmp_path):
+    run, *_ = start_system(tmp_path)
+    for line in ["fw gateway deny 80", "fw gateway policy reject", "fw server.local del 1"]:
+        run(line)
+
+    _, _, hosts, _, _ = start_system(tmp_path)
+
+    gateway = hosts.get_host("gateway").firewall
+    assert [(r.port, r.action) for r in gateway.rules] == [(80, "deny")] and gateway.policy == "reject"
+    assert hosts.get_host("server.local").firewall.rules == ()
 
 
 def test_a_failing_save_is_reported_but_the_change_still_applies(tmp_path):

@@ -7,7 +7,7 @@ from horus.apps.netman.remote_shell import RemoteShellWindow
 from horus.apps.window_manager import show_window
 from horus.kernel.registry import Registry, command
 from horus.network.address import is_valid_ip
-from horus.network.hosts import HostError
+from horus.network.hosts import FIREWALL_ACTIONS, Firewall, FirewallRule, HostError
 from horus.network.listener import ANY_ADDRESS
 from horus.network.netd import NetdError, NetdNoRouteError, NetdNotRunningError
 from horus.network.network_view import (
@@ -495,6 +495,85 @@ def nslookup(ctx, argv):
         server_line = f"{entry.name} [{server}]" if entry is not None else server
     ctx.write_line(f"Server:  {server_line}")
     ctx.write_line(f"{target} has name {answer}" if is_valid_ip(target) else f"{target} has address {answer}")
+    
+@command("fw", help_text="Show or change the firewall of a host", target=netman_commands)
+def fw(ctx, argv):
+    if not argv:
+        _fw_usage(ctx)
+        return
+
+    # an admin tool like host-add: the host table is asked, not the DNS server
+    target = argv[0]
+    entries = ctx.host_table.list_hosts() if ctx.host_table is not None else []
+    host = next((entry for entry in entries if target in (entry.name, entry.ip)), None)
+    if host is None:
+        ctx.write_line(f"fw: unknown host '{target}'")
+        return
+
+    firewall = host.firewall or Firewall(policy="allow")   # none means: everything gets through
+    if len(argv) == 1:
+        _show_firewall(ctx, host, firewall)
+        return
+
+    if ctx.netd is None or not ctx.netd.is_running():
+        ctx.write_line("Error: netd is not running.")
+        return
+
+    action, args = argv[1], argv[2:]
+    try:
+        if action in FIREWALL_ACTIONS and len(args) in (1, 2):
+            rule = _parse_rule(action, args)
+            shadowing = firewall.matching_rule(rule.protocol, rule.port, rule.source)
+            changed = firewall.with_rule(rule)
+            message = f"Rule {len(changed.rules)} added to {host.name}"
+            if shadowing is not None:   # the first rule that fits wins, so the new one never will
+                message += f" Warning: rule {firewall.rules.index(shadowing) + 1} already decides this"
+        elif action == "del" and len(args) == 1:
+            if not args[0].isdigit() or not 1 <= int(args[0]) <= len(firewall.rules):
+                raise ValueError(f"no rule number {args[0]}")
+            changed = firewall.without_rule(int(args[0]) - 1)
+            message = f"Rule {args[0]} removed from {host.name}."
+        elif action == "policy" and len(args) == 1:
+            changed = Firewall(rules=firewall.rules, policy=args[0])
+            message = f"Default policy of {host.name} set to {args[0].upper()}"
+        else:
+            _fw_usage(ctx)
+            return
+    except ValueError as error:
+        ctx.write_line(f"fw: {error}")
+        return
+
+    host.firewall = changed
+    ctx.write_line(message)
+    _save(ctx)
+
+
+def _fw_usage(ctx):
+    ctx.write_line("Usage: fw <host> [allow|deny|reject <port>[/udp] [source_ip]]")
+    ctx.write_line("       fw <host> del <rule_number>")
+    ctx.write_line("       fw <host> policy allow|deny|reject")
+
+
+def _parse_rule(action, args) -> FirewallRule:
+    """The rule described by `<port>[/protocol] [source_ip]`. Raises ValueError."""
+    port, _, protocol = args[0].partition("/")
+    if not port.isdigit():
+        raise ValueError(f"invalid port: {args[0]}")
+    source = args[1] if len(args) == 2 else None
+    if source is not None and not is_valid_ip(source):
+        raise ValueError(f"invalid source address: {source}")
+    return FirewallRule(protocol=protocol or "tcp", port=int(port), action=action, source=source)
+
+
+def _show_firewall(ctx, host, firewall):
+    if not firewall.rules:
+        ctx.write_line(f"No firewall rules for {host.name} [{host.ip}], default policy: {firewall.policy.upper()}")
+        return
+    ctx.write_line(f"Firewall rules for {host.name} [{host.ip}]:")
+    for number, rule in enumerate(firewall.rules, start=1):
+        source = rule.source if rule.source is not None else "any"
+        ctx.write_line(f"  {number}. {rule.protocol.upper()} port {rule.port} from {source}: {rule.action.upper()}")
+    ctx.write_line(f"Default policy: {firewall.policy.upper()}")
 
 def _route_table(ctx):
     for line in route_table_lines(ctx.hardware, ctx.netd):
