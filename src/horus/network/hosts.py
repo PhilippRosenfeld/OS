@@ -17,43 +17,58 @@ class HostNotFoundError(HostError):
         super().__init__(f"Host '{hostname}' not found.")
         
 FIREWALL_ACTIONS = ("allow", "deny", "reject")
+FIREWALL_DIRECTIONS = ("in", "out")
+FIREWALL_PROTOCOLS = (*PROTOCOLS, "icmp")  # icmp (ping) has no ports
 
 
 @dataclass(frozen=True)
 class FirewallRule:
     """Represents a firewall rule."""
-    protocol: str                 # "tcp" | "udp"
-    port: int                     # PORT_MIN..PORT_MAX
+    protocol: str                 # "tcp" | "udp" | "icmp"
+    port: int | None              # PORT_MIN..PORT_MAX, None for icmp
     action: str                   # "allow" | "deny" | "reject"
-    source: str | None = None          # optional source IP address or subnet
-    
+    host: str | None = None       # IP address of the other end -- None: any
+    direction: str = "in"         # "in" (to us) | "out" (from us)
+
     def __post_init__(self) -> None:
-        if self.protocol not in PROTOCOLS:
-            raise ValueError(f"unknown protocol '{self.protocol}' (expected one of {', '.join(PROTOCOLS)})")
-        if not PORT_MIN <= self.port <= PORT_MAX:
+        if self.protocol not in FIREWALL_PROTOCOLS:
+            raise ValueError(f"unknown protocol '{self.protocol}' (expected one of {', '.join(FIREWALL_PROTOCOLS)})")
+        if self.protocol == "icmp":
+            if self.port is not None:
+                raise ValueError("icmp has no ports")
+        elif self.port is None or not PORT_MIN <= self.port <= PORT_MAX:
             raise ValueError(f"port {self.port} out of range {PORT_MIN}-{PORT_MAX}")
         if self.action not in FIREWALL_ACTIONS:
             raise ValueError(f"unknown action '{self.action}' (expected one of {', '.join(FIREWALL_ACTIONS)})")
+        if self.direction not in FIREWALL_DIRECTIONS:
+            raise ValueError(f"unknown direction '{self.direction}' (expected 'in' or 'out')")
+        if self.host is not None and not is_valid_ip(self.host):
+            raise ValueError(f"invalid host address: {self.host}")
 
     def to_dict(self) -> dict:
         return {
             "protocol": self.protocol,
             "port": self.port,
             "action": self.action,
-            "source": self.source,
+            "host": self.host,
+            "direction": self.direction,
         }
-    
+
     @classmethod
     def from_dict(cls, data: dict) -> "FirewallRule":
+        data = dict(data)
+        if "source" in data:  # saved when the other end was still called the source
+            data["host"] = data.pop("source")
         return cls(**data)
-      
+
+
 @dataclass(frozen=True)
 class Firewall:
     """A firewall: rules that are checked in order, the first one that fits
     decides; if none does, the policy does. Immutable -- a change makes a new
     firewall (see with_rule), so hosts never share a firewall by accident."""
     rules: tuple[FirewallRule, ...] = ()
-    policy: str = "deny"  # what happens to traffic no rule fits: "allow" | "deny" | "reject"
+    policy: str = "allow"  # what happens to traffic no rule fits: "allow" | "deny" | "reject"
 
     def __post_init__(self) -> None:
         if self.policy not in FIREWALL_ACTIONS:
@@ -72,17 +87,19 @@ class Firewall:
             raise IndexError(f"no rule {index}")
         return replace(self, rules=self.rules[:index] + self.rules[index + 1:])
 
-    def check(self, protocol: str, port: int, source: str | None = None) -> str:
-        """What happens to traffic of `protocol` to `port` from `source`: "allow",
-        "deny" (dropped silently) or "reject" (refused)."""
-        rule = self.matching_rule(protocol, port, source)
+    def check(self, protocol: str, port: int | None, host: str | None = None, direction: str = "in") -> str:
+        """What happens to traffic of `protocol` on `port` coming from ("in")
+        or going to ("out") `host`: "allow", "deny" (dropped silently) or
+        "reject" (refused)."""
+        rule = self.matching_rule(protocol, port, host, direction)
         return rule.action if rule is not None else self.policy
 
-    def matching_rule(self, protocol: str, port: int, source: str | None = None) -> FirewallRule | None:
+    def matching_rule(self, protocol: str, port: int | None, host: str | None = None,
+                      direction: str = "in") -> FirewallRule | None:
         """The rule that decides about this traffic -- None if the policy does."""
         return next((rule for rule in self.rules
-                     if rule.protocol == protocol and rule.port == port
-                     and (rule.source is None or rule.source == source)), None)
+                     if rule.direction == direction and rule.protocol == protocol and rule.port == port
+                     and (rule.host is None or rule.host == host)), None)
 
     def to_dict(self) -> dict:
         return {"rules": [rule.to_dict() for rule in self.rules], "policy": self.policy}
@@ -90,7 +107,7 @@ class Firewall:
     @classmethod
     def from_dict(cls, data: dict) -> "Firewall":
         return cls(rules=tuple(FirewallRule.from_dict(rule) for rule in data.get("rules", [])),
-                   policy=data.get("policy", "deny"))
+                   policy=data.get("policy", "allow"))
 
 
 @dataclass(frozen=True)

@@ -445,6 +445,11 @@ def _network_detail_lines(hardware, netd, port_table=None) -> list[str]:
         f"Gateway: {(netd.gateway if netd is not None else None) or '-'}",
         f"Connections: {len(connections)}",
     ]
+    if netd is not None:
+        firewall = netd.firewall
+        count = len(firewall.rules)
+        state = "active" if count or firewall.policy != "allow" else "inactive"
+        lines.insert(2, f"Firewall: {state}, {count} {'rule' if count == 1 else 'rules'}")
     lines.extend(f"  {c.protocol} :{c.source_port} -> {c.dest_ip}:{c.dest_port}" for c in connections)
     interfaces = hardware.motherboard.network_interfaces
     if not interfaces:

@@ -129,7 +129,8 @@ def main() -> None:
     process_table = ProcessTable(events=bus, total_memory_kb=hardware.total_memory_kb(),
                                   total_cpu_mhz=hardware.total_cpu_mhz())
     port_table = PortTable(process_table, events=bus)  # open ports -- freed when their process dies
-    host_table, gateway, dns_server = load_network(NETWORK_SPEC_PATH)  # hostname -> IP address, default gateway, DNS server
+    # hostname -> IP address, default gateway, DNS server, this machine's firewall
+    host_table, gateway, dns_server, firewall = load_network(NETWORK_SPEC_PATH)
 
     seed_processes(process_table, port_table)
     process_table.start_fluctuating()
@@ -137,11 +138,12 @@ def main() -> None:
     cpu_scheduler.start()
     memory_manager = MemoryManager(process_table, hardware, events=bus, fs=fs)  # RAM pages, swap, OOM, memory errors
     memory_manager.start()
-    netd = NetDaemon(hardware, process_table, hosts=host_table, port_table=port_table, gateway=gateway, dns_server=dns_server)
+    netd = NetDaemon(hardware, process_table, hosts=host_table, port_table=port_table, gateway=gateway, dns_server=dns_server,
+                     firewall=firewall)
 
     def save_network_config() -> None:
         hardware.save(HARDWARE_SPEC_PATH)  # the interface settings
-        save_network(NETWORK_SPEC_PATH, host_table, netd.gateway, netd.dns_server)
+        save_network(NETWORK_SPEC_PATH, host_table, netd.gateway, netd.dns_server, netd.firewall)
 
     hardware.start_power_monitoring(process_table, bus)
     

@@ -7,7 +7,7 @@ from horus.apps.netman.remote_shell import RemoteShellWindow
 from horus.apps.window_manager import show_window
 from horus.kernel.registry import Registry, command
 from horus.network.address import is_valid_ip
-from horus.network.hosts import FIREWALL_ACTIONS, Firewall, FirewallRule, HostError
+from horus.network.hosts import FIREWALL_DIRECTIONS, FirewallRule, HostError
 from horus.network.listener import ANY_ADDRESS
 from horus.network.netd import NetdError, NetdNoRouteError, NetdNotRunningError
 from horus.network.network_view import (
@@ -18,6 +18,7 @@ from horus.network.network_view import (
     route_table_lines,
 )
 from horus.session.auth import verify_password
+from horus.session.user import UserRole
 from horus.shell.jobs import run_timed
 
 netman_commands = Registry()
@@ -67,7 +68,7 @@ def iface(ctx, argv):
     ctx.write_line("Ports" if bound else "Ports: none")
     ctx.write_line(f"{'Proto':<6} {'Port':<8} {'State':<8} {'Service'}")
     for listener in bound:
-        ctx.write_line(f" {listener.protocol:<6} {listener.port:<7} {_port_state(listener, iface):<9} {listener.service}")
+        ctx.write_line(f" {listener.protocol:<6} {listener.port:<7} {_port_state(listener, iface, ctx.netd):<9} {listener.service}")
 
 @command("up", help_text="Bring up the specified network interface", target=netman_commands)
 def up(ctx, argv):
@@ -194,6 +195,7 @@ def ping(ctx, argv):
 
     via = f"{path.device}, gateway [{path.gateway}]" if path.gateway else path.device
     ctx.write_line(f"Pinging {target} [{ip_address}] via {via} with 32 bytes of data:")
+    blocked = _outbound(ctx, "icmp", None, ip_address) != "allow"
     sent = 0
     times = []
 
@@ -203,7 +205,7 @@ def ping(ctx, argv):
         nonlocal sent
         for i in range(count):
             gap = PING_INTERVAL_S if i > 0 else 0.0
-            if path.latency_ms is None or random.random() * 100 < path.packet_loss_percentage:
+            if blocked or path.latency_ms is None or random.random() * 100 < path.packet_loss_percentage:
                 yield gap + PING_TIMEOUT_S, lambda: ctx.write_line("Request timed out.")
             else:
                 rtt = max(0.0, path.latency_ms * random.uniform(0.8, 1.2))
@@ -374,10 +376,8 @@ def scan(ctx, argv):
         ctx.write_line(f"scan: host '{target}' does not respond")
         return
 
-    host = ctx.host_table.get_host_by_ip(ip_address)
-    rows = _scan_rows(host, _source_ip(ctx, path, ip_address)) if host is not None else []
-    # what the firewall drops without a rule naming the port is only summed up
-    policy_filters = host is not None and host.firewall is not None and host.firewall.policy == "deny"
+    # what a firewall drops without a rule naming the port is only summed up
+    rows, policy_filters = _scan_rows(ctx, ip_address, _source_ip(ctx, path, ip_address))
     ctx.write_line(f"Scanning {target} [{ip_address}]...")
     if not rows:
         ctx.write_line("All ports are filtered." if policy_filters else "No open ports found.")
@@ -442,7 +442,9 @@ def connect(ctx, argv):
     entry = ctx.host_table.get_host_by_ip(ip_address)
     source_ip = _source_ip(ctx, path, ip_address)
 
-    state = entry.port_state("tcp", port, source_ip) if entry is not None else "closed"
+    state = {"allow": None, "deny": "filtered", "reject": "closed"}[_outbound(ctx, "tcp", port, ip_address)]
+    if state is None:  # our own firewall let it out -- now it is up to the host
+        state = entry.port_state("tcp", port, source_ip) if entry is not None else "closed"
     if state == "filtered":
         message = f"connect: connection to '{host}' port {port} timed out"
         run_timed(ctx, [(CONNECT_TIMEOUT_S, lambda: ctx.write_line(message))])
@@ -496,84 +498,91 @@ def nslookup(ctx, argv):
     ctx.write_line(f"Server:  {server_line}")
     ctx.write_line(f"{target} has name {answer}" if is_valid_ip(target) else f"{target} has address {answer}")
     
-@command("fw", help_text="Show or change the firewall of a host", target=netman_commands)
+@command("fw", help_text="Manage this machine's firewall", target=netman_commands)
 def fw(ctx, argv):
-    if not argv:
+    if ctx.netd is None:
+        ctx.write_line(str(NetdNotRunningError()))
+        return
+    if argv == ["list"]:
+        _list_firewall(ctx)
+    elif len(argv) >= 4 and argv[0] == "add" and argv[1] in ("allow", "deny") and argv[2] in FIREWALL_DIRECTIONS:
+        _add_firewall_rule(ctx, argv[1], argv[2], argv[3], argv[4:])
+    elif len(argv) == 2 and argv[0] == "del":
+        _remove_firewall_rule(ctx, argv[1])
+    else:
+        _fw_usage(ctx)
+
+
+def _fw_usage(ctx):
+    ctx.write_line("Usage: fw list")
+    ctx.write_line("       fw add allow|deny in|out tcp|udp <port> [host]")
+    ctx.write_line("       fw add allow|deny in|out icmp [host]")
+    ctx.write_line("       fw del <id>")
+
+
+def _list_firewall(ctx):
+    firewall = ctx.netd.firewall
+    if firewall.rules:
+        ctx.write_line(f"{'ID':<4} {'Action':<7} {'Dir':<4} {'Proto':<6} {'Port':<6} Host")
+        for rule_id, rule in enumerate(firewall.rules, start=1):
+            port = "-" if rule.port is None else rule.port
+            ctx.write_line(f"{rule_id:<4} {rule.action:<7} {rule.direction:<4} {rule.protocol:<6} {port:<6} {rule.host or 'any'}")
+    else:
+        ctx.write_line("No firewall rules.")
+    ctx.write_line(f"Default policy: {firewall.policy}")
+
+
+def _may_change_firewall(ctx) -> bool:
+    if ctx.effective_role >= UserRole.ADMIN:
+        return True
+    ctx.write_line("fw: permission denied -- changing the firewall requires admin rights")
+    return False
+
+
+def _add_firewall_rule(ctx, action, direction, protocol, args):
+    """`args` is what follows the protocol: the port (not for icmp) and optionally a host."""
+    if not _may_change_firewall(ctx):
+        return
+    port = None
+    if protocol != "icmp":
+        if not args or not args[0].isdigit():
+            ctx.write_line(f"fw: invalid port: {args[0]}" if args else "fw: a port is required")
+            return
+        port, args = int(args[0]), args[1:]
+    if len(args) > 1:
         _fw_usage(ctx)
         return
-
-    # an admin tool like host-add: the host table is asked, not the DNS server
-    target = argv[0]
-    entries = ctx.host_table.list_hosts() if ctx.host_table is not None else []
-    host = next((entry for entry in entries if target in (entry.name, entry.ip)), None)
-    if host is None:
-        ctx.write_line(f"fw: unknown host '{target}'")
-        return
-
-    firewall = host.firewall or Firewall(policy="allow")   # none means: everything gets through
-    if len(argv) == 1:
-        _show_firewall(ctx, host, firewall)
-        return
-
-    if ctx.netd is None or not ctx.netd.is_running():
-        ctx.write_line("Error: netd is not running.")
-        return
-
-    action, args = argv[1], argv[2:]
-    try:
-        if action in FIREWALL_ACTIONS and len(args) in (1, 2):
-            rule = _parse_rule(action, args)
-            shadowing = firewall.matching_rule(rule.protocol, rule.port, rule.source)
-            changed = firewall.with_rule(rule)
-            message = f"Rule {len(changed.rules)} added to {host.name}"
-            if shadowing is not None:   # the first rule that fits wins, so the new one never will
-                message += f" Warning: rule {firewall.rules.index(shadowing) + 1} already decides this"
-        elif action == "del" and len(args) == 1:
-            if not args[0].isdigit() or not 1 <= int(args[0]) <= len(firewall.rules):
-                raise ValueError(f"no rule number {args[0]}")
-            changed = firewall.without_rule(int(args[0]) - 1)
-            message = f"Rule {args[0]} removed from {host.name}."
-        elif action == "policy" and len(args) == 1:
-            changed = Firewall(rules=firewall.rules, policy=args[0])
-            message = f"Default policy of {host.name} set to {args[0].upper()}"
-        else:
-            _fw_usage(ctx)
+    host = args[0] if args else None
+    if host is not None and not is_valid_ip(host):
+        entry = next((e for e in ctx.host_table.list_hosts() if e.name == host), None) if ctx.host_table else None
+        if entry is None:
+            ctx.write_line(f"fw: unknown host '{host}'")
             return
+        host = entry.ip
+    try:
+        rule = FirewallRule(protocol=protocol, port=port, action=action, host=host, direction=direction)
     except ValueError as error:
         ctx.write_line(f"fw: {error}")
         return
 
-    host.firewall = changed
-    ctx.write_line(message)
-    _save(ctx)
-
-
-def _fw_usage(ctx):
-    ctx.write_line("Usage: fw <host> [allow|deny|reject <port>[/udp] [source_ip]]")
-    ctx.write_line("       fw <host> del <rule_number>")
-    ctx.write_line("       fw <host> policy allow|deny|reject")
-
-
-def _parse_rule(action, args) -> FirewallRule:
-    """The rule described by `<port>[/protocol] [source_ip]`. Raises ValueError."""
-    port, _, protocol = args[0].partition("/")
-    if not port.isdigit():
-        raise ValueError(f"invalid port: {args[0]}")
-    source = args[1] if len(args) == 2 else None
-    if source is not None and not is_valid_ip(source):
-        raise ValueError(f"invalid source address: {source}")
-    return FirewallRule(protocol=protocol or "tcp", port=int(port), action=action, source=source)
-
-
-def _show_firewall(ctx, host, firewall):
-    if not firewall.rules:
-        ctx.write_line(f"No firewall rules for {host.name} [{host.ip}], default policy: {firewall.policy.upper()}")
+    shadowing = ctx.netd.firewall.matching_rule(rule.protocol, rule.port, rule.host, rule.direction)
+    shadowing_id = ctx.netd.firewall.rules.index(shadowing) + 1 if shadowing is not None else None
+    rule_id = _configure(ctx, lambda netd: netd.add_firewall_rule(rule))
+    if rule_id is None:
         return
-    ctx.write_line(f"Firewall rules for {host.name} [{host.ip}]:")
-    for number, rule in enumerate(firewall.rules, start=1):
-        source = rule.source if rule.source is not None else "any"
-        ctx.write_line(f"  {number}. {rule.protocol.upper()} port {rule.port} from {source}: {rule.action.upper()}")
-    ctx.write_line(f"Default policy: {firewall.policy.upper()}")
+    ctx.write_line(f"Rule {rule_id} added.")
+    if shadowing_id is not None:   # the first rule that fits wins, so the new one never will
+        ctx.write_line(f"Warning: rule {shadowing_id} already decides this.")
+
+
+def _remove_firewall_rule(ctx, rule_id):
+    if not _may_change_firewall(ctx):
+        return
+    if not rule_id.isdigit():
+        ctx.write_line(f"fw: invalid id: {rule_id}")
+        return
+    if _configure(ctx, lambda netd: netd.remove_firewall_rule(int(rule_id))) is not None:
+        ctx.write_line(f"Rule {rule_id} removed.")
 
 def _route_table(ctx):
     for line in route_table_lines(ctx.hardware, ctx.netd):
@@ -681,28 +690,77 @@ def _source_ip(ctx, path, ip_address) -> str:
     return interface.ip_address if interface is not None else ip_address   # "lo" is no interface
 
 
-def _scan_rows(host, source_ip) -> list[tuple[str, int, str, str]]:
-    """(protocol, port, state, service) for every port of `host` that a scan
-    from `source_ip` lists: the open ones, and the filtered ones a firewall
-    rule names. Whether something listens behind a filtered port stays hidden."""
-    names = {(s.protocol, s.port): s.name for s in host.services}
-    rules = host.firewall.rules if host.firewall is not None else ()
+def _is_own_address(ctx, ip) -> bool:
+    """Whether `ip` is this machine -- its firewall doesn't stop what stays here."""
+    return ip.startswith("127.") or any(i.enabled and i.ip_address == ip
+                                        for i in ctx.hardware.motherboard.network_interfaces)
+
+
+def _outbound(ctx, protocol, port, ip) -> str:
+    """What this machine's firewall does with traffic going to `ip`."""
+    if ctx.netd is None or _is_own_address(ctx, ip):
+        return "allow"
+    return ctx.netd.firewall.check(protocol, port, ip, direction="out")
+
+
+def _scan_rows(ctx, ip_address, source_ip) -> tuple[list[tuple[str, int, str, str]], bool]:
+    """What a scan of `ip_address` from `source_ip` lists: (protocol, port,
+    state, service) for the open ports and the filtered ones a firewall rule
+    names -- whether something listens behind a filtered port stays hidden.
+    Also returns whether a deny policy filters everything not listed.
+
+    A remote host answers with its services behind its own firewall, after
+    ours let the probe out; this machine with its listeners behind our
+    inbound rules."""
+    local = ctx.netd.firewall
+    if _is_own_address(ctx, ip_address):
+        listeners = ctx.port_table.list() if ctx.port_table is not None else []
+        names = {(entry.protocol, entry.port): entry.service for entry in listeners
+                 if entry.address in (ANY_ADDRESS, ip_address)}
+        rules = [r for r in local.rules if r.direction == "in"]
+        policy_filters = local.policy == "deny"
+
+        def probe(protocol, port):
+            action = local.check(protocol, port, source_ip)
+            if action == "deny":
+                return "filtered", local.matching_rule(protocol, port, source_ip) is not None
+            return ("open" if action == "allow" and (protocol, port) in names else "closed"), False
+    else:
+        host = ctx.host_table.get_host_by_ip(ip_address)
+        firewall = host.firewall if host is not None else None
+        names = {(s.protocol, s.port): s.name for s in host.services} if host is not None else {}
+        rules = [r for r in local.rules if r.direction == "out"]
+        rules += [r for r in firewall.rules if r.direction == "in"] if firewall is not None else []
+        policy_filters = local.policy == "deny" or (firewall is not None and firewall.policy == "deny")
+
+        def probe(protocol, port):
+            action = local.check(protocol, port, ip_address, direction="out")
+            if action == "deny":
+                return "filtered", local.matching_rule(protocol, port, ip_address, "out") is not None
+            if action == "reject" or host is None:
+                return "closed", False
+            named = firewall is not None and firewall.matching_rule(protocol, port, source_ip) is not None
+            return host.port_state(protocol, port, source_ip), named
+
+    candidates = set(names) | {(r.protocol, r.port) for r in rules if r.port is not None}
     rows = []
-    for protocol, port in sorted(set(names) | {(r.protocol, r.port) for r in rules}, key=lambda p: (p[1], p[0])):
-        state = host.port_state(protocol, port, source_ip)
+    for protocol, port in sorted(candidates, key=lambda p: (p[1], p[0])):
+        state, named = probe(protocol, port)
         if state == "open":
             rows.append((protocol, port, state, names[protocol, port]))
-        elif state == "filtered" and host.firewall.matching_rule(protocol, port, source_ip) is not None:
+        elif state == "filtered" and named:
             rows.append((protocol, port, state, "unknown"))
-    return rows
+    return rows, policy_filters
 
 
-def _port_state(listener, iface) -> str:
-    """Not stored on the Listener -- derived from its protocol and the interface."""
+def _port_state(listener, iface, netd=None) -> str:
+    """Not stored on the Listener -- derived from its protocol, the interface
+    and the inbound rules of the firewall."""
     if not iface.enabled:
         return "DOWN"
+    if netd is not None and netd.firewall.check(listener.protocol, listener.port) != "allow":
+        return "FILTERED"
     return "LISTEN" if listener.protocol == "tcp" else "  -"
-
 
 def _configure(ctx, change):
     """Runs a change through netd -- the only way to reconfigure an interface --

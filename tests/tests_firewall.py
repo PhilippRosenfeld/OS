@@ -6,14 +6,15 @@ from horus.network.hosts import Firewall, FirewallRule, HostEntry, HostTable, Se
 from horus.network.persistence import load_network, save_network
 
 
-def rule(action="allow", port=22, protocol="tcp", source=None):
-    return FirewallRule(protocol=protocol, port=port, action=action, source=source)
+def rule(action="allow", port=22, protocol="tcp", host=None, direction="in"):
+    return FirewallRule(protocol=protocol, port=port, action=action, host=host, direction=direction)
 
 
 # --- FirewallRule ---
 
 @pytest.mark.parametrize("kwargs", [
     {"protocol": "icmp"}, {"protocol": "TCP"}, {"port": -1}, {"port": 65536}, {"action": "drop"}, {"action": ""},
+    {"port": None}, {"protocol": "icmp", "port": 8}, {"direction": "both"}, {"host": "nowhere"},
 ])
 def test_a_rule_refuses_what_makes_no_sense(kwargs):
     with pytest.raises(ValueError):
@@ -26,7 +27,7 @@ def test_a_rule_cannot_be_changed_once_created():
 
 
 def test_a_rule_survives_a_round_trip():
-    original = rule("reject", 53, "udp", source="192.168.1.2")
+    original = rule("reject", 53, "udp", host="192.168.1.2")
     assert FirewallRule.from_dict(original.to_dict()) == original
 
 
@@ -39,7 +40,7 @@ def test_the_first_rule_that_fits_decides():
 
 
 def test_a_narrow_rule_before_a_wide_one_makes_an_exception():
-    firewall = Firewall(rules=(rule("allow", source="192.168.1.2"), rule("deny")), policy="allow")
+    firewall = Firewall(rules=(rule("allow", host="192.168.1.2"), rule("deny")), policy="allow")
     assert firewall.check("tcp", 22, "192.168.1.2") == "allow"
     assert firewall.check("tcp", 22, "10.0.0.9") == "deny"
 
@@ -61,15 +62,32 @@ def test_protocol_and_port_both_have_to_fit():
     assert firewall.check("tcp", 53) == "deny" and firewall.check("udp", 54) == "deny"
 
 
-def test_a_rule_with_a_source_only_fits_that_source():
-    firewall = Firewall(rules=(rule("allow", source="192.168.1.2"),), policy="deny")
+def test_a_rule_with_a_host_only_fits_that_host():
+    firewall = Firewall(rules=(rule("allow", host="192.168.1.2"),), policy="deny")
     assert firewall.check("tcp", 22, "192.168.1.2") == "allow"
     assert firewall.check("tcp", 22, "192.168.1.3") == "deny"
-    assert firewall.check("tcp", 22) == "deny"                    # no known source
+    assert firewall.check("tcp", 22) == "deny"                    # no known other end
 
 
-def test_a_new_firewall_denies_everything():
-    assert Firewall().check("tcp", 22) == "deny"
+def test_a_new_firewall_allows_everything():
+    assert Firewall().check("tcp", 22) == "allow" and Firewall.from_dict({}).policy == "allow"
+
+
+def test_a_rule_only_fits_its_own_direction():
+    firewall = Firewall(rules=(rule("deny", direction="out"),))
+    assert firewall.check("tcp", 22, direction="out") == "deny"
+    assert firewall.check("tcp", 22) == firewall.check("tcp", 22, direction="in") == "allow"
+
+
+def test_an_icmp_rule_has_no_port():
+    ping = FirewallRule("icmp", None, "deny", direction="out")
+    assert Firewall(rules=(ping,)).check("icmp", None, direction="out") == "deny"
+    assert FirewallRule.from_dict(ping.to_dict()) == ping
+
+
+def test_a_rule_saved_with_a_source_loads_as_its_host():
+    saved = {"protocol": "tcp", "port": 22, "action": "allow", "source": "192.168.1.2"}
+    assert FirewallRule.from_dict(saved) == rule("allow", host="192.168.1.2")
 
 
 def test_the_policy_has_to_be_an_action():
@@ -117,7 +135,7 @@ def test_equal_firewalls_are_equal():
 # --- hosts and persistence ---
 
 def test_a_firewall_survives_a_round_trip():
-    original = Firewall(rules=(rule("allow", source="192.168.1.2"), rule("reject", 23)), policy="deny")
+    original = Firewall(rules=(rule("allow", host="192.168.1.2"), rule("reject", 23)), policy="deny")
     assert Firewall.from_dict(original.to_dict()) == original
 
 
@@ -137,10 +155,10 @@ def test_the_host_table_with_its_firewalls_survives_a_save(tmp_path):
     path = tmp_path / "network.json"
     hosts = HostTable()
     hosts.add_host("pc.local", "192.168.1.50")
-    hosts.get_host("pc.local").firewall = Firewall(rules=(rule("reject", 22, source="192.168.1.2"),), policy="allow")
+    hosts.get_host("pc.local").firewall = Firewall(rules=(rule("reject", 22, host="192.168.1.2"),), policy="allow")
     save_network(path, hosts, None)
 
-    loaded, _, _ = load_network(path)
+    loaded, _, _, _ = load_network(path)
 
     assert loaded.list_hosts() == hosts.list_hosts()
     assert loaded.get_host("pc.local").firewall.check("tcp", 22, "192.168.1.2") == "reject"
@@ -150,7 +168,7 @@ def test_the_host_table_with_its_firewalls_survives_a_save(tmp_path):
 def test_a_host_saved_without_a_firewall_still_loads(tmp_path):
     path = tmp_path / "network.json"
     path.write_text(json.dumps({"hosts": {"old.test": {"name": "old.test", "ip": "10.0.0.1"}}}), encoding="utf-8")
-    loaded, _, _ = load_network(path)
+    loaded, _, _, _ = load_network(path)
     assert loaded.get_host("old.test").firewall is None
 
 
@@ -163,14 +181,14 @@ def test_a_corrupt_firewall_in_the_save_falls_back_to_the_defaults(tmp_path, fir
     path = tmp_path / "network.json"
     path.write_text(json.dumps({"hosts": {"a.test": {"name": "a.test", "ip": "10.0.0.1", "firewall": firewall}}}),
                     encoding="utf-8")
-    loaded, gateway, _ = load_network(path)
+    loaded, gateway, _, _ = load_network(path)
     assert loaded.list_hosts() == HostTable().list_hosts() and gateway is None
 
 
 # --- matching_rule ---
 
 def test_matching_rule_names_the_rule_that_decides():
-    narrow, wide = rule("allow", source="192.168.1.2"), rule("deny")
+    narrow, wide = rule("allow", host="192.168.1.2"), rule("deny")
     firewall = Firewall(rules=(narrow, wide), policy="allow")
     assert firewall.matching_rule("tcp", 22, "192.168.1.2") is narrow
     assert firewall.matching_rule("tcp", 22, "10.0.0.9") is wide
@@ -200,6 +218,6 @@ def test_an_allow_rule_does_not_open_a_port_without_a_service():
 
 
 def test_the_port_state_depends_on_the_source():
-    host = guarded(Firewall(rules=(rule("allow", source="192.168.1.2"),), policy="deny"))
+    host = guarded(Firewall(rules=(rule("allow", host="192.168.1.2"),), policy="deny"))
     assert host.port_state("tcp", 22, "192.168.1.2") == "open"
     assert host.port_state("tcp", 22, "192.168.1.3") == "filtered"

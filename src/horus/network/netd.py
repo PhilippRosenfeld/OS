@@ -3,7 +3,7 @@ from dataclasses import dataclass
 
 from horus.hardware.network_interface import NetworkInterface
 from horus.network.address import is_valid_ip
-from horus.network.hosts import HostNotFoundError, HostTable
+from horus.network.hosts import Firewall, FirewallRule, HostNotFoundError, HostTable
 
 
 @dataclass  
@@ -46,13 +46,15 @@ class NetDaemon:
 
     PROCESS_NAME = "netd"
 
-    def __init__(self, hardware, process_table, hosts: HostTable | None = None, port_table=None, gateway: str | None = None, dns_server: str | None = None):
+    def __init__(self, hardware, process_table, hosts: HostTable | None = None, port_table=None, gateway: str | None = None, dns_server: str | None = None,
+                 firewall: Firewall | None = None):
         self._hardware = hardware
         self._processes = process_table
         self._ports = port_table
         self._dns = hosts if hosts is not None else HostTable()  # hostname -> IP address
         self._gateway = gateway if gateway is not None else self._default_gateway()
         self._dns_server = dns_server if dns_server is not None else self._default_dns_server()
+        self._firewall = firewall if firewall is not None else Firewall()  # this machine's own
 
     def _default_gateway(self):
         """The IP of the host called 'gateway' in the host table, if there is one."""
@@ -140,6 +142,28 @@ class NetDaemon:
         self._dns_server = ip
         return ip
     
+    @property
+    def firewall(self) -> Firewall:
+        """This machine's firewall. Like the gateway it applies whether or not
+        netd runs; only changing it needs netd."""
+        return self._firewall
+
+    def add_firewall_rule(self, rule: FirewallRule) -> int:
+        """Appends `rule` and returns its id (its position, from 1)."""
+        self._require()
+        self._firewall = self._firewall.with_rule(rule)
+        return len(self._firewall.rules)
+
+    def remove_firewall_rule(self, rule_id: int) -> FirewallRule:
+        """Removes the rule with `rule_id` and returns it. The ids behind it
+        move up. Raises NetdInvalidConfigError if there is no such rule."""
+        self._require()
+        if not 1 <= rule_id <= len(self._firewall.rules):
+            raise NetdInvalidConfigError(f"No rule with id {rule_id}")
+        rule = self._firewall.rules[rule_id - 1]
+        self._firewall = self._firewall.without_rule(rule_id - 1)
+        return rule
+
     def set_gateway(self, ip):
         """Set the default gateway for outgoing connections and return it.
         Raises NetdInvalidConfigError if `ip` is not a valid IP address or

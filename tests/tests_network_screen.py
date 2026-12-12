@@ -10,7 +10,7 @@ from horus.events.bus import EventBus
 from horus.hardware.spec import HardwareSpec
 from horus.kernel.commands.cmd_net import netman as netman_command
 from horus.kernel.commands.cmd_sys import sys as sys_command
-from horus.network.hosts import HostTable
+from horus.network.hosts import FirewallRule, HostTable
 from horus.network.netd import NetDaemon
 from horus.network.network_view import host_lines, port_lines, route_table_lines
 from horus.network.port_table import PortTable
@@ -405,3 +405,12 @@ def test_netman_keeps_its_output_when_it_moves_into_the_network_screen(system):
     assert numbered == [f"output {i}" for i in range(len(numbered))] and len(numbered) >= 10
     shell.scroll_view(10_000)
     assert "Type 'help' for commands." in "".join(shell.get_cell(c, 0).char for c in range(shell.cols))
+
+
+@pytest.mark.parametrize("rules,line", [(0, "Firewall: inactive, 0 rules"), (1, "Firewall: active, 1 rule"),
+                                        (2, "Firewall: active, 2 rules")])
+def test_the_network_screen_shows_the_firewall_and_its_rules(system, rules, line):
+    ctx, buffer, _, _ = system
+    for port in range(rules):
+        ctx.netd.add_firewall_rule(FirewallRule("tcp", port, "deny"))
+    assert line in open_network_screen(ctx, buffer)
