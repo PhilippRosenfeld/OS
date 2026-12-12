@@ -4,7 +4,7 @@ import pyglet
 import pytest
 
 from horus.apps.netman.screen import NetmanWindow
-from horus.apps.window_manager import WindowManager
+from horus.apps.window_manager import WindowManager, show_app
 from horus.display.screen_buffer import ScreenBuffer
 from horus.events.bus import EventBus
 from horus.hardware.spec import HardwareSpec
@@ -379,3 +379,29 @@ def test_the_inset_is_gone_once_the_screen_closes(system):
     open_network_screen(ctx, buffer)
     ctx.screens.active.handle_key(key.ESCAPE, 0)
     assert buffer.inset is None
+
+
+def test_netman_keeps_its_output_when_it_moves_into_the_network_screen(system):
+    """Regression test: after netman's window had scrolled, the box showed
+    only its beginning, with old output in the input line."""
+    ctx, buffer, _, _ = system
+    ctx.screen.clear()
+    show_app(ctx, "netman", lambda: NetmanWindow(ctx))
+    window = ctx.background_apps["netman"]
+    for number in range(window.shell_buffer.rows):
+        window.ctx.write_line(f"output {number}")
+    window.handle_text("status")
+    window.handle_enter()
+    window.handle_text("exit")
+    window.handle_enter()
+
+    open_network_screen(ctx, buffer)
+
+    shell = window.shell_buffer
+    rows = ["".join(shell.get_cell(c, r).char for c in range(shell.cols)).rstrip() for r in range(shell.rows)]
+    assert rows[shell.cursor_row] == "net>"                       # a clean input line
+    everything = ["".join(c.char for c in row).rstrip() for row in shell._scrollback] + rows
+    numbered = [line for line in everything if line.startswith("output ")]
+    assert numbered == [f"output {i}" for i in range(len(numbered))] and len(numbered) >= 10
+    shell.scroll_view(10_000)
+    assert "Type 'help' for commands." in "".join(shell.get_cell(c, 0).char for c in range(shell.cols))

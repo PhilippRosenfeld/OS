@@ -1,3 +1,4 @@
+from bisect import bisect_right
 from dataclasses import dataclass
 
 from horus.display.colors import NAMED_COLORS
@@ -38,6 +39,7 @@ class ScreenBuffer:
         self.cursor_enabled = True  # False: cursor never renders, regardless of the blink state above
         self.cursor_block = True  # True: solid block cursor. False: thin bar cursor.
         self._scrollback: list[list[Cell]] = []
+        self._scrolled = 0  # rows scrolled off the top since clear() -- the write log counts rows from there
         self._sprites: dict[tuple[int, int], str] = {}  # (col, row) anchor (top-left) -> sprite name --
                                                           # see display.sprite_atlas.SpriteAtlas and
                                                           # Renderer._composite_sprites() for how these
@@ -58,7 +60,8 @@ class ScreenBuffer:
         rows the string spanned (>= 1), so callers can advance a cursor correctly."""
         resolved_fg = fg if fg is not None else self.default_fg
         resolved_bg = bg if bg is not None else self.default_bg
-        self._writes.append((col, row, string, resolved_fg, resolved_bg))
+        if col >= 0 and 0 <= row < self.rows:
+            self._writes.append((col, self._scrolled + row, string, resolved_fg, resolved_bg))
         rows_used = self._place(col, row, string, resolved_fg, resolved_bg)
         self.view_offset = 0  # any new content snaps the view back to live, like a real terminal
         self.dirty = True
@@ -112,6 +115,7 @@ class ScreenBuffer:
                 for _ in range(lines):
                     self._scrollback.append(self._cells.pop(0))
                     self._cells.append([self._blank_cell() for _ in range(self.cols)])
+                    self._scrolled += 1
             case 'd':
                 for _ in range(lines):
                     self._cells.pop()
@@ -131,19 +135,70 @@ class ScreenBuffer:
         self.dirty = True
 
     def resize(self, cols: int, rows: int) -> None:
-        """Resize the grid and re-wrap all previously written text to fit the new size, instead of losing content that no longer fits the old layout."""
-        self.cols = cols
-        self.rows = rows
-        self._cells = [[self._blank_cell() for _ in range(cols)] for _ in range(rows)]
-        self._scrollback = []  # old scrollback rows have the wrong width for the new self.cols
+        """Resize the grid like a terminal does: everything written since
+        clear() -- including what scrolled off -- is re-wrapped to the new
+        width, what no longer fits above goes into the scrollback, and the
+        cursor stays with its line."""
+        writes, self._writes = self._writes, []
+        old_cols, cursor_line = self.cols, self._scrolled + self.cursor_row
         # _sprites is deliberately left alone -- unlike text it doesn't need
         # reflowing, and the Renderer already clips a sprite's footprint to
         # whatever now fits, so an anchor briefly outside the new bounds is
         # harmless rather than something that needs discarding
-        writes, self._writes = self._writes, []
-        for col, row, string, fg, bg in writes:
-            self.write_string(col, row, string, fg, bg)
+        self.cols, self.rows = cols, rows
+        moved, height = self._reflow(writes, old_cols)
+
+        cursor_line, self.cursor_col = moved(cursor_line, self.cursor_col)
+        self._scrolled = max(0, max(height, cursor_line + 1) - rows)
+        self.cursor_row = cursor_line - self._scrolled
+        lines = [[self._blank_cell() for _ in range(cols)] for _ in range(self._scrolled + rows)]
+        self._scrollback, self._cells = lines[:self._scrolled], lines[self._scrolled:]
+        for col, line, string, fg, bg in writes:
+            line, col = moved(line, col)
+            for offset, char in enumerate(string, start=line * cols + col):
+                cell = lines[offset // cols][offset % cols]
+                cell.char, cell.fg_color, cell.bg_color = char, fg, bg
+            self._writes.append((col, line, string, fg, bg))
+        self.view_offset = 0
         self.dirty = True
+
+    def _reflow(self, writes, old_cols: int):
+        """Where the rows of a `old_cols` wide layout end up at self.cols:
+        returns (moved, height) -- moved(row, col) gives the new position,
+        height is how many rows the written content needs now. Rows that one
+        write wrapped over stay together (a block) and are wrapped anew;
+        blank rows between blocks are kept."""
+        blocks = []  # [first row, row after the last one]
+        for start, end in sorted((line, line + (col + max(len(string), 1) - 1) // old_cols + 1)
+                                 for col, line, string, _, _ in writes):
+            if blocks and start < blocks[-1][1]:
+                blocks[-1][1] = max(blocks[-1][1], end)
+            else:
+                blocks.append([start, end])
+        starts = [start for start, _ in blocks]
+
+        lengths = [0] * len(blocks)  # cells from the block's start to the end of its text
+        for col, line, string, _, _ in writes:
+            i = bisect_right(starts, line) - 1
+            lengths[i] = max(lengths[i], (line - starts[i]) * old_cols + col + len(string))
+
+        new_starts, heights = [], []
+        old_end = new_end = 0
+        for (start, end), length in zip(blocks, lengths):
+            new_starts.append(new_end + start - old_end)
+            heights.append(max(1, -(-length // self.cols)))
+            old_end, new_end = end, new_starts[-1] + heights[-1]
+
+        def moved(line: int, col: int) -> tuple[int, int]:
+            i = bisect_right(starts, line) - 1
+            if i >= 0 and line < blocks[i][1]:
+                offset = (line - starts[i]) * old_cols + col
+                return new_starts[i] + offset // self.cols, offset % self.cols
+            if i >= 0:  # a blank row below a block
+                line = new_starts[i] + heights[i] + line - blocks[i][1]
+            return line, min(col, self.cols - 1)
+
+        return moved, new_end
 
     def set_inset(self, inset: Inset | None) -> None:
         """Draws `inset` over part of this buffer (see Inset), or with None
@@ -158,6 +213,7 @@ class ScreenBuffer:
         self._cells = [[self._blank_cell() for _ in range(self.cols)] for _ in range(self.rows)]
         self._writes = []
         self._scrollback = []
+        self._scrolled = 0
         self._sprites = {}
         self.inset = None
         self.view_offset = 0
@@ -204,6 +260,9 @@ class ScreenBuffer:
                     cell.fg_color= fg
                 if bg is not None:
                     cell.bg_color= bg
+        # the write log too, or a resize() would bring the old colors back
+        self._writes = [(col, line, string, fg if fg is not None else old_fg, bg if bg is not None else old_bg)
+                        for col, line, string, old_fg, old_bg in self._writes]
         self.dirty=True
     
     def snapshot(self) -> dict:
@@ -218,6 +277,7 @@ class ScreenBuffer:
             "rows": self.rows,
             "cells": [[Cell(c.char, c.fg_color, c.bg_color) for c in row] for row in self._cells],
             "writes": list(self._writes),
+            "scrolled": self._scrolled,
             "sprites": dict(self._sprites),
             "inset": self.inset,
             "cursor_col": self.cursor_col,
@@ -243,6 +303,7 @@ class ScreenBuffer:
             ]
         self._cells = cells
         self._writes = list(snapshot["writes"])
+        self._scrolled = snapshot.get("scrolled", 0)
         self._sprites = dict(snapshot.get("sprites", {}))
         self.inset = snapshot.get("inset")
         self.cursor_col = min(snapshot["cursor_col"], self.cols - 1)

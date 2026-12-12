@@ -309,13 +309,101 @@ def test_write_string_resets_view_offset_to_live():
     assert buffer.view_offset == 0
 
 
-def test_resize_clears_scrollback():
-    buffer = ScreenBuffer(3, 2)
-    buffer.write_string(0, 0, "AAA")
-    buffer.scroll("u", 1)
-    assert len(buffer._scrollback) == 1
-    buffer.resize(3, 2)
-    assert buffer._scrollback == []
+def buffer_rows(buffer):
+    return ["".join(buffer.get_cell(c, r).char for c in range(buffer.cols)).rstrip() for r in range(buffer.rows)]
+
+
+def terminal(cols, rows, lines):
+    """A buffer written to like a terminal: scrolling up when it is full,
+    the cursor on the fresh row below the last line."""
+    buffer = ScreenBuffer(cols, rows)
+    for text in lines:
+        needed = max(1, -(-len(text) // cols))
+        buffer.write_string(0, buffer.cursor_row, text)
+        buffer.cursor_row += needed
+        if buffer.cursor_row > rows - 1:
+            buffer.scroll("u", buffer.cursor_row - (rows - 1))
+            buffer.cursor_row = rows - 1
+    return buffer
+
+
+def history(buffer):
+    """Scrollback and screen together, without the blank rows at the end."""
+    lines = ["".join(c.char for c in row).rstrip() for row in buffer._scrollback] + buffer_rows(buffer)
+    while lines and not lines[-1]:
+        lines.pop()
+    return lines
+
+
+NUMBERED = [f"line {i}" for i in range(1, 11)]
+
+
+@pytest.mark.parametrize("cols,rows", [(20, 5), (20, 8), (20, 3), (40, 20), (8, 4)])
+def test_resize_after_scrolling_keeps_every_line_in_order(cols, rows):
+    """Regression test: the write log ignored scrolling, so a resize put
+    everything written after the first scroll into the same row."""
+    buffer = terminal(20, 5, NUMBERED)
+    buffer.resize(cols, rows)
+    assert history(buffer) == NUMBERED
+    assert buffer.cursor_row == min(rows - 1, len(NUMBERED))
+    assert buffer_rows(buffer)[buffer.cursor_row] == ""           # the cursor is on the fresh row, not on old output
+    assert buffer_rows(buffer)[buffer.cursor_row - 1] == "line 10"
+
+
+def test_resize_to_the_same_size_changes_nothing():
+    buffer = terminal(20, 5, NUMBERED)
+    before = (history(buffer), buffer_rows(buffer), len(buffer._scrollback), buffer.cursor_row)
+    buffer.resize(20, 5)
+    assert (history(buffer), buffer_rows(buffer), len(buffer._scrollback), buffer.cursor_row) == before
+
+
+def test_resize_keeps_the_scrollback_reachable():
+    buffer = terminal(20, 5, NUMBERED)
+    buffer.resize(20, 4)
+    assert len(buffer._scrollback) == 7
+    buffer.scroll_view(100)
+    assert buffer_rows(buffer) == ["line 1", "line 2", "line 3", "line 4"]
+
+
+def test_resize_moves_the_following_lines_down_when_a_line_wraps_now():
+    buffer = terminal(20, 5, ["a short one", "ABCDEFGHIJKLMNOP", "last"])
+    buffer.resize(10, 8)
+    assert history(buffer) == ["a short on", "e", "ABCDEFGHIJ", "KLMNOP", "last"]
+    buffer.resize(20, 5)
+    assert history(buffer) == ["a short one", "ABCDEFGHIJKLMNOP", "last"]
+
+
+def test_resize_keeps_blank_lines():
+    buffer = terminal(20, 5, ["one", "", "two", "", "", "three"])
+    buffer.resize(30, 4)
+    assert history(buffer) == ["one", "", "two", "", "", "three"]
+
+
+def test_resize_keeps_the_cursor_behind_the_typed_text():
+    buffer = terminal(20, 5, NUMBERED)
+    buffer.write_string(0, buffer.cursor_row, "net> ")
+    buffer.write_string(5, buffer.cursor_row, "scan server")
+    buffer.cursor_col = 16
+    buffer.resize(10, 6)
+    assert buffer_rows(buffer)[-2:] == ["net> scan", "server"]
+    assert (buffer.cursor_col, buffer.cursor_row) == (6, 5)
+
+
+def test_resize_keeps_the_colors_of_a_recolor():
+    buffer = terminal(20, 5, NUMBERED)
+    buffer.recolor_all(fg=(1, 1, 1), bg=(2, 2, 2))
+    buffer.resize(20, 8)
+    cell = buffer.get_cell(0, 0)
+    assert (cell.fg_color, cell.bg_color) == ((1, 1, 1), (2, 2, 2))
+
+
+def test_resize_after_restore_brings_the_scrollback_back():
+    buffer = terminal(20, 5, NUMBERED)
+    snap = buffer.snapshot()
+    buffer.clear()  # an overlay
+    buffer.restore(snap)
+    buffer.resize(20, 5)
+    assert history(buffer) == NUMBERED
 
 
 def test_clear_resets_scrollback_and_view_offset():
