@@ -51,6 +51,8 @@ class RemoteShellWindow(ShellWindow):
             self._connection = ports.open_connection(self._source_ip, self.host.ip, self.port, "tcp", self.pid)
 
     def on_close(self) -> None:
+        if self.input is not None:
+            self.input.cancel_job()  # a transfer ends with the connection
         if self._connection is not None:
             self.parent_ctx.port_table.close_connection(self._connection)
             self._connection = None
@@ -61,6 +63,7 @@ class RemoteShellWindow(ShellWindow):
         self.ctx.user = self.ctx.effective_user = self.user
         self.ctx.users = None  # a remote user gets no rights from a local one of the same name
         self.ctx.process_table = None  # what runs on the host doesn't show up in the local process list
+        self.ctx.local_ctx = self.parent_ctx  # for commands that reach back, e.g. get
         filesystems = self.parent_ctx.host_filesystems
         if self.host.name not in filesystems:
             open_fs = self.parent_ctx.open_host_fs or build_host_fs

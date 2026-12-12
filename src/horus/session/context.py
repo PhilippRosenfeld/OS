@@ -69,6 +69,7 @@ class Context:
     netd: "NetDaemon" = None  # the network daemon, which manages network interfaces and ports
     save_network: Callable[[], None] = None  # writes the network configuration to disk, called after every change
     remote_host: "HostEntry" = None  # in a remote shell window: the host it is connected to
+    local_ctx: "Context" = None  # in a remote shell window: the context of this machine
     host_filesystems: dict = field(default_factory=dict)  # host name -> its filesystem, once opened
     open_host_fs: Callable[[str], VFS] = None  # opens a host's saved filesystem -- None: it lasts as long as the game
 

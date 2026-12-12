@@ -82,6 +82,11 @@ class InputHandler:
         and call end_job()."""
         self.busy = True
         self._cancel_job = on_cancel
+        
+    def cancel_job(self) -> None:
+        """Stops a running job, as Ctrl+C does."""
+        if self._cancel_job is not None:
+            self._cancel_job()
 
     def end_job(self) -> None:
         """The job is done -- input works again, and the prompt it held back

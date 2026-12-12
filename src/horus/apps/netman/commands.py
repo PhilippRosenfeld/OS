@@ -2,9 +2,11 @@ import ipaddress
 import random
 from dataclasses import dataclass
 
-from horus.apps.netman.remote_profiles import profile_for
+from horus.apps.netman.remote_profiles import profile_for, unix_commands
 from horus.apps.netman.remote_shell import RemoteShellWindow
 from horus.apps.window_manager import show_window
+from horus.filesystem.node import NodeType
+from horus.filesystem.permissions import AccessDeniedError
 from horus.kernel.registry import Registry, command
 from horus.network.address import is_valid_ip
 from horus.network.hosts import FIREWALL_DIRECTIONS, FirewallRule, HostError
@@ -33,6 +35,8 @@ SCAN_TIMEOUT_S = 1.0      # how long a probe of a filtered port is waited for
 CONNECT_TIMEOUT_S = 2.0   # ... and a connection to one
 LOCAL_LATENCY_MS = (1, 10)      # simulated latency of a new host in a local network
 REMOTE_LATENCY_MS = (30, 150)   # ... and of one behind the gateway
+TRANSFER_MIN_S = 1.0
+TRANSFER_STEPS = 10
 
 @command("status", help_text="Show the network interfaces", target=netman_commands)
 def status(ctx, argv):
@@ -512,6 +516,74 @@ def fw(ctx, argv):
     else:
         _fw_usage(ctx)
 
+@command("get", help_text="Download a file from a remote host", target=unix_commands)
+def get(ctx, argv):
+    if len(argv) not in (1, 2):
+        ctx.write_line("Usage: get <file> [destination]")
+        return
+    
+    source = ctx.resolve_path(argv[0])  # on the host
+    
+    try:
+        content = ctx.fs.read_file(source, user=ctx.effective_user)
+    except FileNotFoundError:  # also raised for a directory
+        ctx.write_line(f"get: no such file: {argv[0]}")
+        return
+    except AccessDeniedError:
+        ctx.write_line(f"get: permission denied: {argv[0]}")
+        return
+
+    local = ctx.local_ctx  # everything about the destination is this machine's
+    name = source.rsplit("/", 1)[-1]
+    destination = local.resolve_path(argv[1] if len(argv) == 2 else name)
+
+    def is_directory(path):
+        return local.fs.exists(path) and local.fs.get_meta(path).type == NodeType.DIRECTORY
+
+    if is_directory(destination):
+        destination = local.resolve_path(f"{destination}/{name}")
+    if is_directory(destination):
+        ctx.write_line(f"get: '{destination}' is a directory")
+        return
+
+    if ctx.netd is None or not ctx.netd.is_running():
+        ctx.write_line("get: netd is not running")
+        return
+    path = _path(ctx, ctx.remote_host.ip, prog="get")
+    if path is None:
+        return
+    if path.latency_ms is None:
+        ctx.write_line(f"get: connection to {ctx.remote_host.name} timed out")
+        return
+
+    def save() -> None:
+        try:
+            local.fs.write_file(destination, content, user=local.effective_user)
+        except (FileNotFoundError, NotADirectoryError):
+            ctx.write_line(f"get: no such directory for '{destination}'")
+        except AccessDeniedError:
+            ctx.write_line(f"get: permission denied: '{destination}'")
+        else:
+            ctx.write_line(f"Downloaded '{name}' to: {destination}")
+
+    speed = ctx.netd.interface(path.device).link_speed_down_mbps
+    if speed == 0:  # "speed" allows it -- nothing would ever arrive
+        ctx.write_line(f"get: {path.device} has no download bandwidth")
+        return
+    seconds = max(TRANSFER_MIN_S, path.latency_ms / 1000 + len(content) * 8 / (speed * 1_000_000))
+
+    ctx.write_line("")  # a line of its own for the progress bar
+    bar_row = ctx.screen.cursor_row - 1
+
+    def transfer():
+        from horus.kernel.commands.cmd_fs import _render_progress_bar  # late: that package imports netman
+
+        for step in range(1, TRANSFER_STEPS + 1):
+            percent = 100 * step / TRANSFER_STEPS
+            yield seconds / TRANSFER_STEPS, lambda percent=percent: _render_progress_bar(ctx, bar_row, percent)
+        yield 0.0, save  # not reached after Ctrl+C
+
+    run_timed(ctx, transfer())
 
 def _fw_usage(ctx):
     ctx.write_line("Usage: fw list")

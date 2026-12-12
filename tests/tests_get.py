@@ -1,0 +1,258 @@
+"""`get` in a remote shell: downloading a file from the host."""
+
+from unittest.mock import patch
+
+import pyglet
+import pytest
+from tests_remote_shell import Setup, full_text, type_line
+
+from horus.apps.netman.commands import TRANSFER_MIN_S, netman_commands
+from horus.apps.netman.remote_profiles import unix_commands
+from horus.filesystem.backend.memory import InMemoryVFS
+from horus.session.user import UserRole
+
+
+@pytest.fixture(autouse=True)
+def clock():
+    """Nothing happens by itself: what was scheduled waits for tick()."""
+    pending = []  # (delay, callback)
+
+    def unschedule(callback):
+        pending[:] = [(delay, other) for delay, other in pending if other is not callback]
+
+    with patch("pyglet.clock.schedule_interval"), \
+            patch("pyglet.clock.schedule_once", side_effect=lambda callback, delay: pending.append((delay, callback))), \
+            patch("pyglet.clock.unschedule", side_effect=unschedule):
+        yield pending
+
+
+def tick(clock, times=100):
+    """Runs what is scheduled, at most `times` steps; returns the time they stand for."""
+    waited = 0.0
+    for _ in range(times):
+        if not clock:
+            break
+        delay, callback = clock.pop(0)
+        waited += delay
+        callback(delay)
+    return waited
+
+
+@pytest.fixture(autouse=True)
+def host_files(tmp_path, monkeypatch):
+    """server.local gets exactly these files instead of the shipped ones."""
+    home = tmp_path / "server.local" / "home" / "admin"
+    home.mkdir(parents=True)
+    (home / "notes.txt").write_text("remote notes", encoding="utf-8")
+    monkeypatch.setattr("horus.filesystem.seed.HOSTS_DIR", tmp_path)
+
+
+class Connected:
+    """A remote shell on server.local, next to a local filesystem of its own."""
+
+    def __init__(self):
+        self.local = InMemoryVFS()
+        self.local.mkdir("/work", user="root")
+        self.local.mkdir("/other", user="root")
+        self.setup = Setup()
+        self.setup.ctx.fs = self.local
+        self.setup.ctx.cwd = "/work"
+        self.window, self.manager = self.setup.connect()
+        self.remote = self.window.ctx.fs
+
+    def type(self, line):
+        type_line(self.manager, line)
+
+    @property
+    def text(self):
+        return full_text(self.window.shell_buffer)
+
+    def files(self):
+        return sorted(node.name for node in self.local.list_dir("/work") + self.local.list_dir("/other"))
+
+
+@pytest.fixture
+def shell():
+    return Connected()
+
+
+def test_get_copies_a_file_into_the_local_directory(shell, clock):
+    shell.type("get notes.txt")
+    tick(clock)
+
+    assert shell.local.read_file("/work/notes.txt", user="root") == "remote notes"
+    assert "100%" in shell.text and "Downloaded 'notes.txt' to: /work/notes.txt" in shell.text
+    assert not shell.window.input.busy and shell.text.rstrip().endswith("admin@server.local>")
+    assert shell.remote.read_file("/home/admin/notes.txt", user="admin") == "remote notes"  # still there
+    assert shell.setup.ctx.cwd == "/work"
+
+
+def test_the_local_file_belongs_to_the_local_user_and_follows_their_rights(shell, clock):
+    shell.local.mkdir("/work/safe", user="root", protected=True)  # out of reach for a remote "admin"
+
+    shell.type("get notes.txt /work/safe")
+    tick(clock)
+
+    assert shell.local.get_meta("/work/safe/notes.txt").owner == "root"
+
+
+@pytest.mark.parametrize("line, path", [
+    ("get notes.txt copy.txt", "/work/copy.txt"),           # relative to the local directory
+    ("get notes.txt /other", "/other/notes.txt"),           # into a directory: keeps its name
+    ("get notes.txt /other/copy.txt", "/other/copy.txt"),
+    ("get notes.txt /", "/notes.txt"),
+    ("get /home/admin/notes.txt", "/work/notes.txt"),       # an absolute path on the host
+    ("get ../admin/notes.txt", "/work/notes.txt"),
+])
+def test_where_the_file_goes(shell, clock, line, path):
+    shell.type(line)
+    tick(clock)
+
+    assert shell.local.read_file(path, user="root") == "remote notes"
+
+
+def test_an_existing_local_file_is_replaced(shell, clock):
+    shell.local.write_file("/work/notes.txt", "old", user="root")
+
+    shell.type("get notes.txt")
+    tick(clock)
+
+    assert shell.local.read_file("/work/notes.txt", user="root") == "remote notes"
+
+
+def test_an_encrypted_file_arrives_encrypted_and_can_be_decrypted_at_home(shell, clock):
+    shell.remote.encrypt_file("/home/admin/notes.txt", "admin", UserRole.USER, "abc")
+
+    shell.type("get notes.txt.crypt")
+    tick(clock)
+    shell.local.decrypt_file("/work/notes.txt.crypt", "root", UserRole.ROOT, "abc")
+
+    assert shell.local.read_file("/work/notes.txt", user="root") == "remote notes"
+
+
+@pytest.mark.parametrize("line, message", [
+    ("get", "Usage: get <file> [destination]"),
+    ("get a b c", "Usage: get <file> [destination]"),
+    ("get nope.txt", "get: no such file: nope.txt"),
+    ("get /home", "get: no such file: /home"),
+    ("get secret.txt", "get: permission denied: secret.txt"),
+    ("get notes.txt /work/taken", "get: '/work/taken/notes.txt' is a directory"),
+])
+def test_what_cannot_be_downloaded(shell, clock, line, message):
+    shell.remote.write_file("/home/admin/secret.txt", "for root only", user="root")
+    shell.remote.chmod("/home/admin/secret.txt", "600", user="root")
+    shell.local.mkdir("/work/taken", user="root")
+    shell.local.mkdir("/work/taken/notes.txt", user="root")
+
+    shell.type(line)
+
+    assert message in shell.text
+    assert not clock and not shell.window.input.busy  # said right away, nothing was transferred
+    assert shell.files() == ["taken"]
+
+
+@pytest.mark.parametrize("line, message", [
+    ("get notes.txt /missing/notes.txt", "get: no such directory for '/missing/notes.txt'"),
+    ("get notes.txt /work/locked", "get: permission denied: '/work/locked'"),
+])
+def test_a_destination_that_cannot_be_written(shell, clock, line, message):
+    shell.local.write_file("/work/locked", "keep", user="root")
+    shell.local.set_attributes("/work/locked", user="root")
+    shell.local.get_meta("/work/locked").immutable = True
+
+    shell.type(line)
+    tick(clock)
+
+    assert message in shell.text and "Downloaded" not in shell.text
+    assert shell.local.read_file("/work/locked", user="root") == "keep" and not shell.window.input.busy
+
+
+def test_the_file_is_only_there_once_the_transfer_is_complete(shell, clock):
+    shell.type("get notes.txt")
+    tick(clock, times=4)
+
+    assert "40%" in shell.text and shell.window.input.busy
+    assert not shell.local.exists("/work/notes.txt")
+
+
+def test_ctrl_c_stops_the_download_and_leaves_no_file(shell, clock):
+    shell.type("get notes.txt")
+    tick(clock, times=4)
+
+    shell.window.input._handle_key(pyglet.window.key.C, pyglet.window.key.MOD_CTRL)
+    tick(clock)
+
+    assert "^C" in shell.text and "Downloaded" not in shell.text
+    assert not shell.local.exists("/work/notes.txt") and not shell.window.input.busy and not clock
+
+
+def test_closing_the_window_ends_the_download(shell, clock):
+    shell.type("get notes.txt")
+    tick(clock, times=4)
+
+    shell.window.close()
+    tick(clock)
+
+    assert not shell.local.exists("/work/notes.txt") and not clock
+
+
+def test_killing_the_ssh_process_ends_the_download(shell, clock):
+    shell.type("get notes.txt")
+    tick(clock, times=4)
+
+    shell.setup.processes.remove_process(shell.window.pid, user="root", role=UserRole.ROOT)
+    tick(clock)
+
+    assert not shell.local.exists("/work/notes.txt") and not clock
+
+
+def test_even_a_tiny_file_takes_a_moment(shell, clock):
+    shell.type("get notes.txt")
+
+    assert tick(clock) == pytest.approx(TRANSFER_MIN_S)
+
+
+def test_a_big_file_takes_as_long_as_the_link_needs(shell, clock):
+    shell.remote.write_file("/home/admin/big.bin", "x" * 2_500_000, user="admin")
+    shell.setup.hardware.motherboard.network_interfaces[0].link_speed_down_mbps = 10
+
+    shell.type("get big.bin")
+
+    assert 2.0 <= tick(clock) < 3.0  # 20 Mbit at 10 Mbps, plus the round trip
+
+
+def _host_goes_offline(shell):
+    shell.setup.hosts.get_host("server.local").online = False
+
+
+def _interface_goes_down(shell):
+    shell.setup.hardware.motherboard.network_interfaces[0].enabled = False
+
+
+def _netd_dies(shell):
+    netd = next(p for p in shell.setup.processes.list_processes() if p.name == "netd")
+    shell.setup.processes.remove_process(netd.pid, user="root", role=UserRole.ROOT)
+
+
+def _no_download_bandwidth(shell):
+    shell.setup.hardware.motherboard.network_interfaces[0].link_speed_down_mbps = 0
+
+
+@pytest.mark.parametrize("breakage, message", [
+    (_host_goes_offline, "get: connection to server.local timed out"),
+    (_interface_goes_down, "get: Network unreachable: No route to 192.168.1.23"),
+    (_netd_dies, "get: netd is not running"),
+    (_no_download_bandwidth, "has no download bandwidth"),
+])
+def test_without_a_working_network_nothing_is_downloaded(shell, clock, breakage, message):
+    breakage(shell)
+
+    shell.type("get notes.txt")
+    tick(clock)
+
+    assert message in shell.text
+    assert not shell.local.exists("/work/notes.txt") and not shell.window.input.busy
+
+
+def test_get_is_a_command_of_the_remote_shell_only():
+    assert "get" in unix_commands.names() and "get" not in netman_commands.names()
