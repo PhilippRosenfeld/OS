@@ -778,7 +778,7 @@ def test_scan_needs_netd(pinger):
 def test_nslookup_resolves_a_name_and_names_the_server(pinger):
     run, _, _, _ = pinger
     out = run("nslookup files.test")
-    assert "Server:  gateway [192.168.1.10]" in out and "files.test has address 192.168.1.5" in out
+    assert "Server:  dns [192.168.1.52]" in out and "files.test has address 192.168.1.5" in out
 
 
 def test_nslookup_resolves_an_address_back_to_its_name(pinger):
@@ -803,10 +803,10 @@ def test_nslookup_needs_netd_and_one_argument(pinger):
 
 def test_without_a_reachable_dns_server_names_fail_but_addresses_still_work(pinger):
     run, _, hosts, _ = pinger
-    hosts.get_host("gateway").online = False
-    assert "nslookup: DNS server 192.168.1.10 is not reachable" in run("nslookup files.test")
-    assert "nslookup: DNS server 192.168.1.10 is not reachable" in run("nslookup 192.168.1.5")
-    assert "ping: cannot resolve 'files.test': DNS server 192.168.1.10 is not reachable" in run("ping files.test")
+    hosts.get_host("dns").online = False
+    assert "nslookup: DNS server 192.168.1.52 is not reachable" in run("nslookup files.test")
+    assert "nslookup: DNS server 192.168.1.52 is not reachable" in run("nslookup 192.168.1.5")
+    assert "ping: cannot resolve 'files.test': DNS server 192.168.1.52 is not reachable" in run("ping files.test")
     assert "traceroute: cannot resolve 'files.test': DNS server" in run("traceroute files.test")
     assert replies(run("ping 192.168.1.5 1")) == 1
 
@@ -835,7 +835,7 @@ def test_a_dns_server_that_goes_offline_takes_name_resolution_with_it(pinger):
 def test_set_dns_refuses_bad_input_and_changes_nothing(pinger, line, message):
     run, _, _, _ = pinger
     assert message in run(line)
-    assert "Server:  gateway [192.168.1.10]" in run("nslookup files.test")
+    assert "Server:  dns [192.168.1.52]" in run("nslookup files.test")
 
 
 def test_set_dns_needs_netd(pinger):

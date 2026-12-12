@@ -182,6 +182,7 @@ STANDARD_HOSTS = {
     "gateway": HostEntry(name="gateway", ip="192.168.1.10", latency_ms=10.0, online=True, services=(Service(protocol="tcp", port=80, name="http"), Service(protocol="tcp", port=443, name="https"))),
     "server.local": HostEntry(name="server.local", ip="192.168.1.23", latency_ms=50.0, online=True, services=(Service(protocol="tcp", port=22, name="ssh"), Service(protocol="tcp", port=80, name="http")), accounts={"admin": hash_password("letmein")}, firewall=Firewall(rules=[FirewallRule(protocol="tcp", port=22, action="allow")], policy="allow")),
     "mainframe.corp": HostEntry(name="mainframe.corp", ip="172.16.4.10", latency_ms=150.0, online=True, services=(Service(protocol="tcp", port=23, name="telnet"), Service(protocol="tcp", port=443, name="https"))),
+    "dns": HostEntry(name="dns", ip="192.168.1.52", latency_ms=20.0, online=True, services=(Service(protocol="tcp", port=53, name="dns"),))
 }
         
 class HostTable:

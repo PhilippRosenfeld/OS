@@ -307,8 +307,8 @@ def test_hosts_are_listed_by_name_with_their_state():
     hosts = HostTable()
     hosts.get_host("server.local").online = False
     rows = host_lines(hosts)[2:]
-    assert [row.split()[0] for row in rows] == ["gateway", "mainframe.corp", "server.local"]
-    assert rows[2].endswith("offline")
+    assert [row.split()[0] for row in rows] == ["dns", "gateway", "mainframe.corp", "server.local"]
+    assert rows[3].endswith("offline")
 
 
 # --- formatting ---

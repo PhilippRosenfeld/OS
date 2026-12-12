@@ -71,7 +71,7 @@ def test_a_deleted_standard_host_stays_deleted(tmp_path):
 
     loaded, _, _ = load_network(path)
 
-    assert [h.name for h in loaded.list_hosts()] == ["gateway", "mainframe.corp"]
+    assert [h.name for h in loaded.list_hosts()] == ["dns", "gateway", "mainframe.corp"]
 
 
 def test_without_a_save_the_standard_hosts_are_used(tmp_path):
@@ -125,7 +125,7 @@ def test_changes_made_in_netman_are_still_there_after_a_restart(tmp_path):
     assert (eth0.link_speed_down_mbps, eth0.link_speed_up_mbps) == (500, 50)
     assert netd.gateway == "192.168.1.23"
     assert netd.dns_server == "192.168.1.23"
-    assert [h.name for h in hosts.list_hosts()] == ["gateway", "pc.local", "server.local"]
+    assert [h.name for h in hosts.list_hosts()] == ["dns", "gateway", "pc.local", "server.local"]
 
 
 @pytest.mark.parametrize("line", [

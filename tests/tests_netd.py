@@ -221,23 +221,23 @@ def test_each_host_table_has_its_own_standard_hosts():
 @pytest.fixture
 def dns_system(system):
     """The `system`, with eth0 in the network of the standard hosts so that the
-    gateway -- the default DNS server -- is reachable."""
+    gateway and the default DNS server, the host `dns`, are reachable."""
     netd, hardware, processes, ports = system
     eth0(hardware).ip_address = "192.168.1.2"
     return netd, hardware, processes, ports
 
 
-def test_the_dns_server_defaults_to_the_gateway(dns_system):
+def test_the_dns_server_is_the_hosts_dns_entry(dns_system):
     netd, _, _, _ = dns_system
-    assert netd.gateway == "192.168.1.10" and netd.dns_server == netd.gateway
+    assert netd.dns_server == netd.dns.get_host("dns").ip == "192.168.1.52"
 
 
-def test_the_dns_server_can_come_from_a_host_called_dns_or_from_the_start(system):
+def test_the_dns_server_can_be_given_from_the_start_or_is_the_gateway(system):
     _, hardware, processes, _ = system
-    hosts = HostTable({"dns": HostEntry(name="dns", ip="192.168.1.30")})
-    assert NetDaemon(hardware, processes, hosts=hosts).dns_server == "192.168.1.30"
-    assert NetDaemon(hardware, processes, hosts=hosts, dns_server="192.168.1.31").dns_server == "192.168.1.31"
-    assert NetDaemon(hardware, processes, hosts=HostTable(), gateway="192.168.1.77").dns_server == "192.168.1.77"
+    assert NetDaemon(hardware, processes, hosts=HostTable(), dns_server="192.168.1.31").dns_server == "192.168.1.31"
+    hosts = HostTable()
+    hosts.remove_host("dns")
+    assert NetDaemon(hardware, processes, hosts=hosts, gateway="192.168.1.77").dns_server == "192.168.1.77"
 
 
 def test_resolve_and_reverse_resolve_answer_while_the_dns_server_does(dns_system):
@@ -261,7 +261,7 @@ def test_without_a_reachable_dns_server_names_fail_but_addresses_do_not(dns_syst
     netd, hardware, _, _ = dns_system
     hosts = netd.dns
     if breakage == "dns host offline":
-        hosts.get_host("gateway").online = False
+        hosts.get_host("dns").online = False
     elif breakage == "no route":
         eth0(hardware).enabled = False
     elif breakage == "unknown dns host":
@@ -286,6 +286,7 @@ def test_without_any_dns_server_names_come_from_the_host_table(system):
     _, hardware, processes, _ = system
     hosts = HostTable()
     hosts.remove_host("gateway")
+    hosts.remove_host("dns")
     netd = NetDaemon(hardware, processes, hosts=hosts)
     assert netd.dns_server is None and netd.resolve("server.local") == "192.168.1.23"
 
