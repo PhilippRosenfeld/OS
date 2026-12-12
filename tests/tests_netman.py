@@ -842,3 +842,71 @@ def test_set_dns_needs_netd(pinger):
     run, _, _, kill_netd = pinger
     kill_netd()
     assert "netd is not running" in run("set-dns 192.168.1.23")
+
+
+# --- scan and the firewall ---
+
+def shield(hosts, *rules, policy="allow", name="server.local"):
+    """Puts a firewall with `rules`, given as (action, port[, source]), in front of a host."""
+    from horus.network.hosts import Firewall, FirewallRule
+    hosts.get_host(name).firewall = Firewall(
+        rules=tuple(FirewallRule("tcp", port, action, *source) for action, port, *source in rules), policy=policy)
+
+
+def test_scan_shows_a_port_a_rule_drops_as_filtered_without_naming_the_service(pinger):
+    run, _, hosts, _ = pinger
+    shield(hosts, ("deny", 22))
+    out = run("scan server.local")
+    assert port_rows(out) == [["22/tcp", "filtered", "unknown"], ["80/tcp", "open", "http"]]
+    assert "All other ports" not in out and "Scan complete." in out
+
+
+def test_scan_looks_the_same_on_a_dropped_port_with_and_without_a_service(pinger):
+    run, _, hosts, _ = pinger
+    shield(hosts, ("deny", 22), ("deny", 25))
+    assert port_rows(run("scan server.local"))[:2] == [["22/tcp", "filtered", "unknown"],
+                                                       ["25/tcp", "filtered", "unknown"]]
+
+
+def test_scan_sums_up_what_a_deny_policy_drops(pinger):
+    run, _, hosts, _ = pinger
+    shield(hosts, ("allow", 80), policy="deny")
+    out = run("scan server.local")
+    assert port_rows(out) == [["80/tcp", "open", "http"]]           # ssh is not given away
+    assert "All other ports are filtered." in out
+
+
+def test_scan_of_a_host_that_drops_everything(pinger):
+    run, _, hosts, _ = pinger
+    shield(hosts, policy="deny")
+    out = run("scan server.local")
+    assert "All ports are filtered." in out and not port_rows(out)
+
+
+@pytest.mark.parametrize("rules,policy", [((("reject", 22), ("reject", 80)), "allow"), ((), "reject")])
+def test_scan_does_not_list_rejected_ports(pinger, rules, policy):
+    run, _, hosts, _ = pinger
+    shield(hosts, *rules, policy=policy)
+    out = run("scan server.local")
+    assert "No open ports found." in out and not port_rows(out)
+
+
+def test_scan_applies_rules_for_the_address_it_comes_from(pinger):
+    run, hardware, hosts, _ = pinger
+    shield(hosts, ("allow", 22, eth0(hardware).ip_address), policy="deny")
+    assert port_rows(run("scan server.local")) == [["22/tcp", "open", "ssh"]]
+    eth0(hardware).ip_address = "192.168.1.3"
+    assert "All ports are filtered." in run("scan server.local")
+
+
+def test_a_filtered_port_takes_a_timeout_longer_to_show(pinger, monkeypatch):
+    from horus.apps.netman import commands
+    run, _, hosts, _ = pinger
+    delays = []
+    monkeypatch.setattr(commands, "run_timed", lambda ctx, steps, finish=None: delays.extend(d for d, _ in steps))
+    run("scan server.local")
+    open_22, open_80 = delays
+    delays.clear()
+    shield(hosts, ("deny", 22))
+    run("scan server.local")
+    assert delays == [pytest.approx(open_22 + commands.SCAN_TIMEOUT_S), pytest.approx(open_80)]

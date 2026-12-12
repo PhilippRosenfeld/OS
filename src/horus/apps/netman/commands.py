@@ -28,6 +28,8 @@ PING_INTERVAL_S = 0.5   # pause between two packets
 PING_TIMEOUT_S = 2.0    # how long a lost packet is waited for
 TRACEROUTE_PROBES = 3   # probes per hop, each shown with its own time
 SCAN_PER_PORT_S = 0.002   # time spent on every port that is probed
+SCAN_TIMEOUT_S = 1.0      # how long a probe of a filtered port is waited for
+CONNECT_TIMEOUT_S = 2.0   # ... and a connection to one
 LOCAL_LATENCY_MS = (1, 10)      # simulated latency of a new host in a local network
 REMOTE_LATENCY_MS = (30, 150)   # ... and of one behind the gateway
 
@@ -373,33 +375,38 @@ def scan(ctx, argv):
         return
 
     host = ctx.host_table.get_host_by_ip(ip_address)
-    services = sorted(host.services, key=lambda s: (s.port, s.protocol)) if host is not None else []
+    rows = _scan_rows(host, _source_ip(ctx, path, ip_address)) if host is not None else []
+    # what the firewall drops without a rule naming the port is only summed up
+    policy_filters = host is not None and host.firewall is not None and host.firewall.policy == "deny"
     ctx.write_line(f"Scanning {target} [{ip_address}]...")
-    if not services:
-        ctx.write_line("No open ports found.")
+    if not rows:
+        ctx.write_line("All ports are filtered." if policy_filters else "No open ports found.")
         return
-    ctx.write_line(f"{'PORT':<10} {'STATE':<7} SERVICE")
+    ctx.write_line(f"{'PORT':<10} {'STATE':<9} SERVICE")
     found = 0
 
     def ports():
-        """One step per open port: it shows up after a probe and its round trip."""
+        """One step per listed port: it shows up after a probe and its round
+        trip -- a filtered one only once the probe timed out."""
         nonlocal found
         previous = 0
-        for service in services:
-            delay = (service.port - previous) * SCAN_PER_PORT_S + path.latency_ms / 1000
-            previous = service.port
-            yield delay, lambda service=service: _port_line(service)
+        for protocol, port, state, service in rows:
+            delay = (port - previous) * SCAN_PER_PORT_S + path.latency_ms / 1000
+            if state == "filtered":
+                delay += SCAN_TIMEOUT_S
+            previous = port
+            line = f"{f'{port}/{protocol}':<10} {state:<9} {service}"
+            yield delay, lambda line=line: ctx.write_line(line)
             found += 1
 
-    def _port_line(service):
-        ctx.write_line(f"{f'{service.port}/{service.protocol}':<10} {'open':<7} {service.name}")
-
     def finish():
-        if found == len(services):
+        if found == len(rows):
+            if policy_filters:
+                ctx.write_line("All other ports are filtered.")
             ctx.write_line("Scan complete.")
 
     run_timed(ctx, ports(), finish=finish)
-    
+
 @command("connect", help_text="Open a remote shell on a host", target=netman_commands)
 def connect(ctx, argv):
     if len(argv) not in (1, 2):
@@ -433,18 +440,20 @@ def connect(ctx, argv):
         return
     
     entry = ctx.host_table.get_host_by_ip(ip_address)
-    services = entry.services if entry is not None else {}
-    service = next((s for s in services if s.protocol == "tcp" and s.port == port), None)
+    source_ip = _source_ip(ctx, path, ip_address)
 
-    if service is None:
+    state = entry.port_state("tcp", port, source_ip) if entry is not None else "closed"
+    if state == "filtered":
+        message = f"connect: connection to '{host}' port {port} timed out"
+        run_timed(ctx, [(CONNECT_TIMEOUT_S, lambda: ctx.write_line(message))])
+        return
+    if state == "closed":
         ctx.write_line(f"connect: port {port} on '{host}' is closed")
         return
+    service = next(s for s in entry.services if s.protocol == "tcp" and s.port == port)
     if service.name != "ssh":
         ctx.write_line(f"connect: port {port} on '{host}' is {service.name}, not ssh")
         return
-    
-    interface = ctx.netd.interface(path.device)
-    source_ip = interface.ip_address if interface is not None else ip_address  # "lo" is no interface
 
     def login(password: str) -> None:
         # the same answer for an unknown user, so nobody can probe which accounts exist
@@ -585,6 +594,28 @@ def _path(ctx, ip_address, prog="ping"):
         answers = host is not None and host.online
         hops.append(_Hop(hop_ip, host.name if host is not None else None, host.latency_ms if answers else None))
     return _Path(route.iface.name, route.via, tuple(hops), route.iface.latency_ms, route.iface.packet_loss_percentage)
+
+
+def _source_ip(ctx, path, ip_address) -> str:
+    """The address a connection to `ip_address` along `path` comes from."""
+    interface = ctx.netd.interface(path.device)
+    return interface.ip_address if interface is not None else ip_address   # "lo" is no interface
+
+
+def _scan_rows(host, source_ip) -> list[tuple[str, int, str, str]]:
+    """(protocol, port, state, service) for every port of `host` that a scan
+    from `source_ip` lists: the open ones, and the filtered ones a firewall
+    rule names. Whether something listens behind a filtered port stays hidden."""
+    names = {(s.protocol, s.port): s.name for s in host.services}
+    rules = host.firewall.rules if host.firewall is not None else ()
+    rows = []
+    for protocol, port in sorted(set(names) | {(r.protocol, r.port) for r in rules}, key=lambda p: (p[1], p[0])):
+        state = host.port_state(protocol, port, source_ip)
+        if state == "open":
+            rows.append((protocol, port, state, names[protocol, port]))
+        elif state == "filtered" and host.firewall.matching_rule(protocol, port, source_ip) is not None:
+            rows.append((protocol, port, state, "unknown"))
+    return rows
 
 
 def _port_state(listener, iface) -> str:

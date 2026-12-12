@@ -15,7 +15,7 @@ from horus.kernel.commands import cmd_fs  # noqa: F401 -- registers the file com
 from horus.kernel.commands.cmd_misc import color
 from horus.kernel.kernel import Kernel
 from horus.kernel.registry import Registry, command, registry
-from horus.network.hosts import DEFAULT_SHELL, HostEntry, HostTable
+from horus.network.hosts import DEFAULT_SHELL, Firewall, FirewallRule, HostEntry, HostTable
 from horus.network.netd import NetDaemon
 from horus.network.port_table import PortTable
 from horus.processes.process import process as Process
@@ -366,3 +366,46 @@ def test_a_profile_keeps_its_own_text_color_when_the_terminal_colors_change(setu
     color(setup.ctx, ["--fg", "white", "--bg", "magenta", "--omnia"])
     assert window.shell_buffer.default_fg == (1, 2, 3)
     assert window.shell_buffer.default_bg == (255, 0, 200)             # only the color the profile doesn't set follows
+
+
+# --- the host's firewall ---
+
+def shield(setup, *rules, policy="allow"):
+    """Puts a firewall with `rules`, given as (action, port[, source]), in front of server.local."""
+    setup.hosts.get_host("server.local").firewall = Firewall(
+        rules=tuple(FirewallRule("tcp", port, action, *source) for action, port, *source in rules), policy=policy)
+
+
+@pytest.mark.parametrize("rules,policy,message", [
+    ((("deny", 22),), "allow", "connect: connection to 'server.local' port 22 timed out"),
+    ((), "deny", "connect: connection to 'server.local' port 22 timed out"),
+    ((("reject", 22),), "allow", "connect: port 22 on 'server.local' is closed"),
+    ((), "reject", "connect: port 22 on 'server.local' is closed"),
+])
+def test_the_firewall_stops_a_connect_before_the_password(setup, rules, policy, message, monkeypatch):
+    from horus.apps.netman import commands
+    monkeypatch.setattr(commands, "run_timed",                          # don't wait for the timeout
+                        lambda ctx, steps, finish=None: [action() for _, action in steps])
+    shield(setup, *rules, policy=policy)
+    text = setup.run("connect admin@server.local")
+    assert message in text and "Password" not in text
+    assert setup.screens.active is None and setup.ports.connections() == []
+
+
+def test_an_allowed_address_gets_through_a_deny_policy(setup):
+    source = setup.hardware.motherboard.network_interfaces[0].ip_address
+    shield(setup, ("allow", 22, source), policy="deny")
+    window, _ = setup.connect()
+    assert isinstance(window, RemoteShellWindow)
+
+
+def test_a_dropped_connection_is_reported_only_after_the_timeout(setup, monkeypatch):
+    from horus.apps.netman import commands
+    steps = []
+    monkeypatch.setattr(commands, "run_timed", lambda ctx, new_steps, finish=None: steps.extend(new_steps))
+    shield(setup, ("deny", 22))
+    assert "timed out" not in setup.run("connect admin@server.local")
+    [(delay, report)] = steps
+    assert delay == commands.CONNECT_TIMEOUT_S
+    report()
+    assert "timed out" in full_text(setup.buffer)

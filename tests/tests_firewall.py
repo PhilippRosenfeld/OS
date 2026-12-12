@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from horus.network.hosts import Firewall, FirewallRule, HostEntry, HostTable
+from horus.network.hosts import Firewall, FirewallRule, HostEntry, HostTable, Service
 from horus.network.persistence import load_network, save_network
 
 
@@ -165,3 +165,41 @@ def test_a_corrupt_firewall_in_the_save_falls_back_to_the_defaults(tmp_path, fir
                     encoding="utf-8")
     loaded, gateway, _ = load_network(path)
     assert loaded.list_hosts() == HostTable().list_hosts() and gateway is None
+
+
+# --- matching_rule ---
+
+def test_matching_rule_names_the_rule_that_decides():
+    narrow, wide = rule("allow", source="192.168.1.2"), rule("deny")
+    firewall = Firewall(rules=(narrow, wide), policy="allow")
+    assert firewall.matching_rule("tcp", 22, "192.168.1.2") is narrow
+    assert firewall.matching_rule("tcp", 22, "10.0.0.9") is wide
+    assert firewall.matching_rule("tcp", 80) is None
+
+
+# --- what a host shows on a port ---
+
+def guarded(firewall):
+    return HostEntry(name="a.test", ip="10.0.0.1", services=(Service("tcp", 22, "ssh"),), firewall=firewall)
+
+
+@pytest.mark.parametrize("firewall,listening,silent", [
+    (None, "open", "closed"),
+    (Firewall(policy="allow"), "open", "closed"),
+    (Firewall(policy="deny"), "filtered", "filtered"),
+    (Firewall(policy="reject"), "closed", "closed"),
+])
+def test_the_port_state_follows_firewall_and_services(firewall, listening, silent):
+    host = guarded(firewall)
+    assert (host.port_state("tcp", 22), host.port_state("tcp", 80)) == (listening, silent)
+
+
+def test_an_allow_rule_does_not_open_a_port_without_a_service():
+    host = guarded(Firewall(rules=(rule("allow", 22), rule("allow", 80)), policy="deny"))
+    assert (host.port_state("tcp", 22), host.port_state("tcp", 80)) == ("open", "closed")
+
+
+def test_the_port_state_depends_on_the_source():
+    host = guarded(Firewall(rules=(rule("allow", source="192.168.1.2"),), policy="deny"))
+    assert host.port_state("tcp", 22, "192.168.1.2") == "open"
+    assert host.port_state("tcp", 22, "192.168.1.3") == "filtered"

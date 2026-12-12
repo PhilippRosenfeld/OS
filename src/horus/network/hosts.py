@@ -75,10 +75,14 @@ class Firewall:
     def check(self, protocol: str, port: int, source: str | None = None) -> str:
         """What happens to traffic of `protocol` to `port` from `source`: "allow",
         "deny" (dropped silently) or "reject" (refused)."""
-        for rule in self.rules:
-            if rule.protocol == protocol and rule.port == port and (rule.source is None or rule.source == source):
-                return rule.action
-        return self.policy
+        rule = self.matching_rule(protocol, port, source)
+        return rule.action if rule is not None else self.policy
+
+    def matching_rule(self, protocol: str, port: int, source: str | None = None) -> FirewallRule | None:
+        """The rule that decides about this traffic -- None if the policy does."""
+        return next((rule for rule in self.rules
+                     if rule.protocol == protocol and rule.port == port
+                     and (rule.source is None or rule.source == source)), None)
 
     def to_dict(self) -> dict:
         return {"rules": [rule.to_dict() for rule in self.rules], "policy": self.policy}
@@ -133,6 +137,16 @@ class HostEntry:
             raise ValueError(f"Latency {self.latency_ms} ms is out of valid range (0-10000 ms).")
         if len(set((s.protocol, s.port) for s in self.services)) != len(self.services):
             raise ValueError("Duplicate services are not allowed in the services tuple.")
+        
+    def port_state(self, protocol: str, port: int, source: str | None = None) -> str:
+        """Returns the state of a given port on this host: "open", "closed", or "filtered"."""
+        action = self.firewall.check(protocol, port, source) if self.firewall is not None else "allow"
+        if action == "deny":
+            return "filtered"                       # dropped: no answer at all
+        if action == "reject":
+            return "closed"                         # refused: looks like nothing is there
+        listening = any(s.protocol == protocol and s.port == port for s in self.services)
+        return "open" if listening else "closed"
     
     def to_dict(self) -> dict:
         return {
@@ -162,7 +176,7 @@ class HostEntry:
             shell=data.get("shell", DEFAULT_SHELL),
             accounts=dict(accounts),
             firewall=Firewall.from_dict(data.get("firewall", {})) if data.get("firewall") is not None else None,
-        )
+        )      
         
 STANDARD_HOSTS = {
     "gateway": HostEntry(name="gateway", ip="192.168.1.10", latency_ms=10.0, online=True, services=(Service(protocol="tcp", port=80, name="http"), Service(protocol="tcp", port=443, name="https"))),
