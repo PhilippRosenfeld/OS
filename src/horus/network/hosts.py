@@ -196,17 +196,27 @@ class HostEntry:
         )      
         
 STANDARD_HOSTS = {
-    "gateway": HostEntry(name="gateway", ip="192.168.1.10", latency_ms=10.0, online=True, services=(Service(protocol="tcp", port=80, name="http"), Service(protocol="tcp", port=443, name="https"))),
-    "server.local": HostEntry(name="server.local", ip="192.168.1.23", latency_ms=50.0, online=True, services=(Service(protocol="tcp", port=22, name="ssh"), Service(protocol="tcp", port=80, name="http")), accounts={"admin": hash_password("letmein")}, firewall=Firewall(rules=[FirewallRule(protocol="tcp", port=22, action="allow")], policy="allow")),
-    "mainframe.corp": HostEntry(name="mainframe.corp", ip="172.16.4.10", latency_ms=150.0, online=True, services=(Service(protocol="tcp", port=23, name="telnet"), Service(protocol="tcp", port=443, name="https"))),
-    "dns": HostEntry(name="dns", ip="192.168.1.52", latency_ms=20.0, online=True, services=(Service(protocol="tcp", port=53, name="dns"),))
+    "gateway": HostEntry(name="gateway", ip="192.168.1.10", latency_ms=10.0,
+                         services=(Service(protocol="tcp", port=80, name="http"), Service(protocol="tcp", port=443, name="https"))),
+    "server.local": HostEntry(name="server.local", ip="192.168.1.23", latency_ms=50.0, 
+                              services=(Service(protocol="tcp", port=22, name="ssh"), Service(protocol="tcp", port=80, name="http")), accounts={"admin": hash_password("letmein")}, firewall=Firewall(rules=[FirewallRule(protocol="tcp", port=22, action="allow")], policy="allow")),
+    "mainframe.corp": HostEntry(name="mainframe.corp", ip="172.16.4.10", latency_ms=150.0, 
+                                services=(Service(protocol="tcp", port=23, name="telnet"), Service(protocol="tcp", port=443, name="https"))),
+    "dns": HostEntry(name="dns", ip="192.168.1.52", latency_ms=20.0,  
+                     services=(Service(protocol="tcp", port=53, name="dns"),)),
+    "db": HostEntry(name="db", ip="172.16.4.20", latency_ms=30.0, 
+                     services=(Service(protocol="tcp", port=5432, name="postgres"),)),
+    "db_backup": HostEntry(name="db_backup", ip="172.16.4.27", latency_ms=35.0, online=False, 
+                     services=(Service(protocol="tcp", port=5432, name="postgres"),)),
+    "wiki": HostEntry(name="wiki", ip="192.168.1.100", latency_ms=70.0, 
+                     services=(Service(protocol="tcp", port=80, name="http"), Service(protocol="tcp", port=443, name="https"))),
 }
         
 class HostTable:
     """A simple mapping of hostnames to IP addresses."""
     
     def __init__(self, hosts: dict[str, HostEntry] | None = None):
-        self._hosts = dict(hosts or {})  # e.g., {"server.local": HostEntry(name="server.local", ip="192.168.1.1")}
+        self._hosts = dict(hosts or {})
         
         if STANDARD_HOSTS:
             for hostname, entry in STANDARD_HOSTS.items():

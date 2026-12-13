@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from horus.hardware.network_interface import NetworkInterface
 from horus.network.address import is_valid_ip
 from horus.network.hosts import Firewall, FirewallRule, HostNotFoundError, HostTable
+from horus.network.topology import LOCAL_SUBNET, ROUTER_ADDRESS, subnet_of
 
 
 @dataclass  
@@ -232,18 +233,21 @@ class NetDaemon:
         return self._dns
 
     def route(self, ip) -> Route:
-        """How `ip` is reached: directly, if it lies in the network of an
-        interface that is UP, otherwise via the gateway -- if that lies in
-        one. Only reads the configuration, so it works without netd running.
-        Raises NetdNoRouteError if neither applies."""
+        """How `ip` is reached from this machine, which is plugged into
+        LOCAL_SUBNET: directly if the netmask says it is a neighbour, otherwise
+        via the gateway. Only reads the configuration, so it works without netd
+        running. Raises NetdNoRouteError if the packets would never arrive."""
         target = ipaddress.ip_address(ip)
-        up = [i for i in self._hardware.motherboard.network_interfaces if i.enabled]
-        for iface in up:                                    # 1. directly connected?
-            if target in iface.network:
+        # with an address from another subnet no answer finds its way back
+        usable = [i for i in self._hardware.motherboard.network_interfaces
+                  if i.enabled and subnet_of(i.ip_address) == LOCAL_SUBNET]
+        for iface in usable:
+            if target in iface.network:            # the netmask says: a neighbour
+                if subnet_of(ip) != LOCAL_SUBNET:  # ... but nobody on this wire answers for it
+                    raise NetdNoRouteError(ip)
                 return Route(iface, via=None)
-        if self._gateway is not None:                       # 2. via the gateway
-            gateway = ipaddress.ip_address(self._gateway)
-            for iface in up:
-                if gateway in iface.network:
+        if self._gateway == ROUTER_ADDRESS:        # nothing else forwards packets
+            for iface in usable:
+                if ipaddress.ip_address(self._gateway) in iface.network:
                     return Route(iface, via=self._gateway)
         raise NetdNoRouteError(ip)

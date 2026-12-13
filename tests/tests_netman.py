@@ -422,6 +422,7 @@ def table_rows(out):
 def test_route_without_arguments_shows_the_routing_table(pinger):
     run, _, _, _ = pinger
     assert table_rows(run("route")) == [["192.168.1.0/24", "-", "eth0", "UP"],
+                                         ["172.16.4.0/24", "192.168.1.10", "eth0", "UP"],
                                          ["default", "192.168.1.10", "eth0", "UP"]]
 
 
@@ -429,6 +430,7 @@ def test_route_table_marks_a_down_interface_and_an_unreachable_gateway(pinger):
     run, hardware, _, _ = pinger
     eth0(hardware).enabled = False
     assert table_rows(run("route")) == [["192.168.1.0/24", "-", "eth0", "DOWN"],
+                                         ["172.16.4.0/24", "192.168.1.10", "-", "unreachable"],
                                          ["default", "192.168.1.10", "-", "unreachable"]]
 
 
@@ -438,7 +440,9 @@ def test_set_gw_changes_the_gateway_ping_goes_via(pinger):
     run, _, hosts, _ = pinger
     hosts.add_host("gw2", "192.168.1.1", latency_ms=5.0)
     assert "Default gateway set to 192.168.1.1." in run("set-gw 192.168.1.1")
-    assert "via eth0, gateway [192.168.1.1]" in run("ping 172.16.4.10 1")
+    assert "No route to 172.16.4.10" in run("ping 172.16.4.10 1")   # gw2 forwards nothing
+    run("set-gw 192.168.1.10")
+    assert "via eth0, gateway [192.168.1.10]" in run("ping 172.16.4.10 1")
 
 
 @pytest.mark.parametrize("line,error", [

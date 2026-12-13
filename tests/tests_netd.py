@@ -150,10 +150,11 @@ def test_any_other_host_is_reached_via_the_gateway(routed):
 
 def test_the_netmask_decides_what_is_local(routed):
     netd, hardware = routed
-    eth0(hardware).netmask_length = 16
-    assert netd.route("192.168.99.1").via is None
     eth0(hardware).netmask_length = 28                     # 192.168.1.0 - 192.168.1.15
     assert netd.route("192.168.1.23").via == "192.168.1.10"
+    eth0(hardware).netmask_length = 16                     # takes 192.168.99.1 for a neighbour
+    with pytest.raises(NetdNoRouteError):                  # ... which is not on this wire
+        netd.route("192.168.99.1")
 
 
 def test_a_gateway_outside_every_local_network_is_refused(routed):

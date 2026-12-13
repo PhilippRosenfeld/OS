@@ -10,7 +10,7 @@ from horus.events.bus import EventBus
 from horus.hardware.spec import HardwareSpec
 from horus.kernel.commands.cmd_net import netman as netman_command
 from horus.kernel.commands.cmd_sys import sys as sys_command
-from horus.network.hosts import FirewallRule, HostTable
+from horus.network.hosts import STANDARD_HOSTS, FirewallRule, HostTable
 from horus.network.netd import NetDaemon
 from horus.network.network_view import host_lines, port_lines, route_table_lines
 from horus.network.port_table import PortTable
@@ -307,8 +307,8 @@ def test_hosts_are_listed_by_name_with_their_state():
     hosts = HostTable()
     hosts.get_host("server.local").online = False
     rows = host_lines(hosts)[2:]
-    assert [row.split()[0] for row in rows] == ["dns", "gateway", "mainframe.corp", "server.local"]
-    assert rows[3].endswith("offline")
+    assert [row.split()[0] for row in rows] == sorted(STANDARD_HOSTS)
+    assert next(row for row in rows if row.startswith("server.local")).endswith("offline")
 
 
 # --- formatting ---

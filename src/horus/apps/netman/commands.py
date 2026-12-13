@@ -19,6 +19,7 @@ from horus.network.network_view import (
     port_lines,
     route_table_lines,
 )
+from horus.network.topology import subnet_of
 from horus.session.auth import verify_password
 from horus.session.user import UserRole
 from horus.shell.jobs import run_timed
@@ -258,10 +259,12 @@ def route(ctx, argv):
     except NetdNoRouteError as error:
         ctx.write_line(f"route: {error}")
         return
+    subnet = subnet_of(ip_address)
+    suffix = f" -- subnet {subnet.name}" if subnet else ""
     if path.via is None:
-        ctx.write_line(f"{target} [{ip_address}] dev {path.iface.name} (direct)")
+        ctx.write_line(f"{target} [{ip_address}] dev {path.iface.name} (direct){suffix}")
     else:
-        ctx.write_line(f"{target} [{ip_address}] via {path.via} dev {path.iface.name}")
+        ctx.write_line(f"{target} [{ip_address}] via {path.via} dev {path.iface.name}{suffix}")
         
 @command("traceroute", help_text="Trace the route to a host, hop by hop", target=netman_commands)
 def traceroute(ctx, argv):

@@ -2,6 +2,7 @@
 'sys' Network screen so the two can never show it differently."""
 
 from horus.network.netd import NetdNoRouteError
+from horus.network.topology import LOCAL_SUBNET, STANDARD_SUBNETS, subnet_of
 
 
 def route_table_lines(hardware, netd) -> list[str]:
@@ -15,11 +16,18 @@ def route_table_lines(hardware, netd) -> list[str]:
     gateway = netd.gateway if netd is not None else None
     if gateway is None:
         return lines
-    try:
-        iface_name, status = netd.route(gateway).iface.name, "UP"
-    except NetdNoRouteError:
-        iface_name, status = "-", "unreachable"
-    lines.append(f"{'default':<18} {gateway:<15} {iface_name:<6} {status}")
+
+    def via_gateway(destination: str, address: str) -> str:
+        try:
+            iface_name, status = netd.route(address).iface.name, "UP"
+        except NetdNoRouteError:
+            iface_name, status = "-", "unreachable"
+        return f"{destination:<18} {gateway:<15} {iface_name:<6} {status}"
+
+    for subnet in STANDARD_SUBNETS:
+        if subnet != LOCAL_SUBNET:  # that one is an interface's own network
+            lines.append(via_gateway(str(subnet.network), str(subnet.network[1])))
+    lines.append(via_gateway("default", "0.0.0.0"))  # 0.0.0.0/0: everything else
     return lines
 
 
@@ -62,8 +70,9 @@ def host_lines(host_table) -> list[str]:
     hosts = host_table.list_hosts() if host_table is not None else []
     if not hosts:
         return ["No known hosts."]
-    lines = [f"{'Host':<18} {'Address':<15} {'Latency':<9} Status", "-" * 50]
+    lines = [f"{'Host':<18} {'Address':<15} {'Subnet':<7} {'Latency':<9} Status", "-" * 58]
     for host in hosts:
-        lines.append(f"{host.name:<18} {host.ip:<15} {f'{host.latency_ms:.0f} ms':<9} "
-                     f"{'online' if host.online else 'offline'}")
+        subnet = subnet_of(host.ip)
+        lines.append(f"{host.name:<18} {host.ip:<15} {subnet.name if subnet else '-':<7} "
+                     f"{f'{host.latency_ms:.0f} ms':<9} {'online' if host.online else 'offline'}")
     return lines
