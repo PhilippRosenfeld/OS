@@ -516,61 +516,84 @@ def fw(ctx, argv):
     else:
         _fw_usage(ctx)
 
-@command("get", help_text="Download a file from a remote host", target=unix_commands)
+@command("get", help_text="Download a file from the host", target=unix_commands)
 def get(ctx, argv):
-    if len(argv) not in (1, 2):
-        ctx.write_line("Usage: get <file> [destination]")
+    _transfer_file(ctx, argv, "get", source=ctx, target=ctx.local_ctx, upload=False)
+
+
+@command("put", help_text="Upload a file to the host", target=unix_commands)
+def put(ctx, argv):
+    _transfer_file(ctx, argv, "put", source=ctx.local_ctx, target=ctx, upload=True)
+
+
+def _transfer_file(ctx, argv, prog, source, target, upload):
+    """get and put: copies one file between this machine and the host. `source`
+    and `target` are the contexts of the two ends, each with its own files,
+    user and current directory; `ctx` is the remote shell the command runs in."""
+    force = "-f" in argv
+    args = [arg for arg in argv if arg != "-f"]
+    if len(args) not in (1, 2):
+        ctx.write_line(f"Usage: {prog} [-f] <file> [destination]")
         return
-    
-    source = ctx.resolve_path(argv[0])  # on the host
-    
+
+    source_path = source.resolve_path(args[0])
     try:
-        content = ctx.fs.read_file(source, user=ctx.effective_user)
+        content = source.fs.read_file(source_path, user=source.effective_user)
     except FileNotFoundError:  # also raised for a directory
-        ctx.write_line(f"get: no such file: {argv[0]}")
+        ctx.write_line(f"{prog}: no such file: {args[0]}")
         return
     except AccessDeniedError:
-        ctx.write_line(f"get: permission denied: {argv[0]}")
+        ctx.write_line(f"{prog}: permission denied: {args[0]}")
         return
 
-    local = ctx.local_ctx  # everything about the destination is this machine's
-    name = source.rsplit("/", 1)[-1]
-    destination = local.resolve_path(argv[1] if len(argv) == 2 else name)
+    name = source_path.rsplit("/", 1)[-1]
+    destination = target.resolve_path(args[1] if len(args) == 2 else name)
 
     def is_directory(path):
-        return local.fs.exists(path) and local.fs.get_meta(path).type == NodeType.DIRECTORY
+        return target.fs.exists(path) and target.fs.get_meta(path).type == NodeType.DIRECTORY
+
+    def in_the_way() -> bool:
+        if force or not target.fs.exists(destination):
+            return False
+        ctx.write_line(f"{prog}: '{destination}' already exists (use -f to overwrite)")
+        return True
 
     if is_directory(destination):
-        destination = local.resolve_path(f"{destination}/{name}")
+        destination = target.resolve_path(f"{destination}/{name}")
     if is_directory(destination):
-        ctx.write_line(f"get: '{destination}' is a directory")
+        ctx.write_line(f"{prog}: '{destination}' is a directory")
+        return
+    if in_the_way():
         return
 
     if ctx.netd is None or not ctx.netd.is_running():
-        ctx.write_line("get: netd is not running")
+        ctx.write_line(f"{prog}: netd is not running")
         return
-    path = _path(ctx, ctx.remote_host.ip, prog="get")
+    path = _path(ctx, ctx.remote_host.ip, prog=prog)
     if path is None:
         return
     if path.latency_ms is None:
-        ctx.write_line(f"get: connection to {ctx.remote_host.name} timed out")
+        ctx.write_line(f"{prog}: connection to {ctx.remote_host.name} timed out")
         return
 
-    def save() -> None:
-        try:
-            local.fs.write_file(destination, content, user=local.effective_user)
-        except (FileNotFoundError, NotADirectoryError):
-            ctx.write_line(f"get: no such directory for '{destination}'")
-        except AccessDeniedError:
-            ctx.write_line(f"get: permission denied: '{destination}'")
-        else:
-            ctx.write_line(f"Downloaded '{name}' to: {destination}")
-
-    speed = ctx.netd.interface(path.device).link_speed_down_mbps
+    iface = ctx.netd.interface(path.device)
+    speed = iface.link_speed_up_mbps if upload else iface.link_speed_down_mbps
     if speed == 0:  # "speed" allows it -- nothing would ever arrive
-        ctx.write_line(f"get: {path.device} has no download bandwidth")
+        ctx.write_line(f"{prog}: {path.device} has no {'upload' if upload else 'download'} bandwidth")
         return
     seconds = max(TRANSFER_MIN_S, path.latency_ms / 1000 + len(content) * 8 / (speed * 1_000_000))
+
+    def save() -> None:
+        if in_the_way():  # created while the transfer was running
+            return
+        try:
+            target.fs.write_file(destination, content, user=target.effective_user)
+        except (FileNotFoundError, NotADirectoryError):
+            ctx.write_line(f"{prog}: no such directory for '{destination}'")
+        except AccessDeniedError:
+            ctx.write_line(f"{prog}: permission denied: '{destination}'")
+        else:
+            ctx.write_line(f"{'Uploaded' if upload else 'Downloaded'} '{name}' to: {destination}")
 
     ctx.write_line("")  # a line of its own for the progress bar
     bar_row = ctx.screen.cursor_row - 1
@@ -584,6 +607,7 @@ def get(ctx, argv):
         yield 0.0, save  # not reached after Ctrl+C
 
     run_timed(ctx, transfer())
+
 
 def _fw_usage(ctx):
     ctx.write_line("Usage: fw list")

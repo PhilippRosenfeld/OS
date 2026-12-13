@@ -1,4 +1,4 @@
-"""`get` in a remote shell: downloading a file from the host."""
+"""`get` and `put` in a remote shell: copying files from and to the host."""
 
 from unittest.mock import patch
 
@@ -111,15 +111,6 @@ def test_where_the_file_goes(shell, clock, line, path):
     assert shell.local.read_file(path, user="root") == "remote notes"
 
 
-def test_an_existing_local_file_is_replaced(shell, clock):
-    shell.local.write_file("/work/notes.txt", "old", user="root")
-
-    shell.type("get notes.txt")
-    tick(clock)
-
-    assert shell.local.read_file("/work/notes.txt", user="root") == "remote notes"
-
-
 def test_an_encrypted_file_arrives_encrypted_and_can_be_decrypted_at_home(shell, clock):
     shell.remote.encrypt_file("/home/admin/notes.txt", "admin", UserRole.USER, "abc")
 
@@ -131,8 +122,8 @@ def test_an_encrypted_file_arrives_encrypted_and_can_be_decrypted_at_home(shell,
 
 
 @pytest.mark.parametrize("line, message", [
-    ("get", "Usage: get <file> [destination]"),
-    ("get a b c", "Usage: get <file> [destination]"),
+    ("get", "Usage: get [-f] <file> [destination]"),
+    ("get a b c", "Usage: get [-f] <file> [destination]"),
     ("get nope.txt", "get: no such file: nope.txt"),
     ("get /home", "get: no such file: /home"),
     ("get secret.txt", "get: permission denied: secret.txt"),
@@ -153,7 +144,7 @@ def test_what_cannot_be_downloaded(shell, clock, line, message):
 
 @pytest.mark.parametrize("line, message", [
     ("get notes.txt /missing/notes.txt", "get: no such directory for '/missing/notes.txt'"),
-    ("get notes.txt /work/locked", "get: permission denied: '/work/locked'"),
+    ("get -f notes.txt /work/locked", "get: permission denied: '/work/locked'"),
 ])
 def test_a_destination_that_cannot_be_written(shell, clock, line, message):
     shell.local.write_file("/work/locked", "keep", user="root")
@@ -254,5 +245,162 @@ def test_without_a_working_network_nothing_is_downloaded(shell, clock, breakage,
     assert not shell.local.exists("/work/notes.txt") and not shell.window.input.busy
 
 
-def test_get_is_a_command_of_the_remote_shell_only():
-    assert "get" in unix_commands.names() and "get" not in netman_commands.names()
+def test_get_and_put_are_commands_of_the_remote_shell_only():
+    for name in ("get", "put"):
+        assert name in unix_commands.names() and name not in netman_commands.names()
+
+
+# --- put ---
+
+@pytest.fixture
+def upload(shell):
+    """The `shell` with a local file to upload."""
+    shell.local.write_file("/work/report.txt", "local report", user="root")
+    return shell
+
+
+def test_put_copies_a_file_into_the_current_directory_of_the_host(upload, clock):
+    upload.type("put report.txt")
+    tick(clock)
+
+    assert upload.remote.read_file("/home/admin/report.txt", user="admin") == "local report"
+    assert upload.remote.get_meta("/home/admin/report.txt").owner == "admin"
+    assert "100%" in upload.text and "Uploaded 'report.txt' to: /home/admin/report.txt" in upload.text
+    assert not upload.window.input.busy and upload.local.exists("/work/report.txt")
+
+
+@pytest.mark.parametrize("line, path", [
+    ("put report.txt copy.txt", "/home/admin/copy.txt"),     # relative to the directory on the host
+    ("put report.txt /home/admin/in", "/home/admin/in/report.txt"),
+    ("put /work/report.txt in/copy.txt", "/home/admin/in/copy.txt"),
+    ("put ../work/report.txt", "/home/admin/report.txt"),    # relative to the local directory
+])
+def test_where_an_uploaded_file_goes(upload, clock, line, path):
+    upload.remote.mkdir("/home/admin/in", user="admin")
+
+    upload.type(line)
+    tick(clock)
+
+    assert upload.remote.read_file(path, user="admin") == "local report"
+
+
+@pytest.mark.parametrize("line, message", [
+    ("put", "Usage: put [-f] <file> [destination]"),
+    ("put -f", "Usage: put [-f] <file> [destination]"),
+    ("put nope.txt", "put: no such file: nope.txt"),
+    ("put /other", "put: no such file: /other"),
+])
+def test_what_cannot_be_uploaded(upload, clock, line, message):
+    upload.type(line)
+
+    assert message in upload.text and not clock and not upload.window.input.busy
+
+
+def test_put_reads_with_the_rights_of_the_local_user(upload, clock):
+    upload.local.chmod("/work/report.txt", "600", user="root")
+    upload.setup.ctx.effective_user = "guest"
+
+    upload.type("put report.txt")
+
+    assert "put: permission denied: report.txt" in upload.text and not clock
+
+
+def test_put_writes_with_the_rights_of_the_remote_user(upload, clock):
+    upload.remote.mkdir("/etc", user="root")
+
+    upload.type("put report.txt /etc")
+    tick(clock)
+
+    assert "put: permission denied: '/etc/report.txt'" in upload.text
+    assert not upload.remote.exists("/etc/report.txt")
+
+
+# --- overwriting ---
+
+TRANSFERS = [("get", "remote"), ("put", "local")]  # command, the end the file comes from
+
+
+def two_versions(shell, command):
+    """A file called x.txt at both ends; returns (line, filesystem and path of the destination)."""
+    shell.local.write_file("/work/x.txt", "local x", user="root")
+    shell.remote.write_file("/home/admin/x.txt", "remote x", user="admin")
+    if command == "get":
+        return "get x.txt", shell.local, "/work/x.txt", "remote x"
+    return "put x.txt", shell.remote, "/home/admin/x.txt", "local x"
+
+
+@pytest.mark.parametrize("command", ["get", "put"])
+def test_an_existing_file_is_only_replaced_with_f(shell, clock, command):
+    line, fs, path, new = two_versions(shell, command)
+    old = fs.read_file(path, user="root")
+
+    shell.type(line)
+
+    assert f"{command}: '{path}' already exists (use -f to overwrite)" in shell.text
+    assert not clock and fs.read_file(path, user="root") == old
+
+    shell.type(line.replace(command, f"{command} -f"))
+    tick(clock)
+
+    assert fs.read_file(path, user="root") == new
+
+
+def test_f_may_also_follow_the_file(shell, clock):
+    line, fs, path, new = two_versions(shell, "get")
+
+    shell.type(f"{line} -f")
+    tick(clock)
+
+    assert fs.read_file(path, user="root") == new
+
+
+@pytest.mark.parametrize("command, fs_name, path", [
+    ("get notes.txt", "local", "/work/notes.txt"),
+    ("put report.txt", "remote", "/home/admin/report.txt"),
+])
+def test_a_file_that_appears_during_the_transfer_is_kept(upload, clock, command, fs_name, path):
+    fs = getattr(upload, fs_name)
+    upload.type(command)
+    tick(clock, times=4)
+    fs.write_file(path, "newer", user="root")
+
+    tick(clock)
+
+    assert "already exists" in upload.text and fs.read_file(path, user="root") == "newer"
+    assert not upload.window.input.busy
+
+
+# --- the way up ---
+
+def test_an_upload_takes_as_long_as_the_upstream_needs(upload, clock):
+    upload.local.write_file("/work/big.bin", "x" * 2_500_000, user="root")
+    iface = upload.setup.hardware.motherboard.network_interfaces[0]
+    iface.link_speed_up_mbps, iface.link_speed_down_mbps = 10, 1000
+
+    upload.type("put big.bin")
+
+    assert 2.0 <= tick(clock) < 3.0
+
+
+def test_without_upload_bandwidth_only_put_fails(upload, clock):
+    upload.setup.hardware.motherboard.network_interfaces[0].link_speed_up_mbps = 0
+
+    upload.type("put report.txt")
+
+    assert "has no upload bandwidth" in upload.text and not clock
+
+    upload.type("get notes.txt")
+    tick(clock)
+
+    assert upload.local.exists("/work/notes.txt")
+
+
+def test_ctrl_c_stops_an_upload_and_leaves_no_file(upload, clock):
+    upload.type("put report.txt")
+    tick(clock, times=4)
+
+    upload.window.input._handle_key(pyglet.window.key.C, pyglet.window.key.MOD_CTRL)
+    tick(clock)
+
+    assert not upload.remote.exists("/home/admin/report.txt") and not upload.window.input.busy
+
