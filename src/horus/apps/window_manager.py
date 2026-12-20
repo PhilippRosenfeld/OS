@@ -209,6 +209,8 @@ class WindowManager(Screen):
         whatever has the focus."""
         if (self.display.cols, self.display.rows) != (self._buffer.cols, self._buffer.rows):
             self.display = ScreenBuffer(self._buffer.cols, self._buffer.rows)
+        for anchor in list(self.display.sprites):
+            self.display.clear_sprite(*anchor)
         for row in range(self._buffer.rows):
             for col in range(self._buffer.cols):
                 self._copy_cell(self._buffer.get_cell(col, row), col, row)
@@ -239,6 +241,11 @@ class WindowManager(Screen):
             for col in range(surface.cols):
                 if 0 <= left + col < self.display.cols and 0 <= top + row < self.display.rows:
                     self._copy_cell(surface.get_cell(col, row), left + col, top + row)
+        for col, row in list(self.display.sprites):  # a sprite of a window below, now covered by this one
+            if left <= col < left + surface.cols and top <= row < top + surface.rows:
+                self.display.clear_sprite(col, row)
+        for (col, row), name in surface.sprites.items():
+            self.display.place_sprite(left + col, top + row, name, surface.sprite_crops.get((col, row)))
         window.dirty = False
 
     def _copy_cell(self, source, col: int, row: int) -> None:

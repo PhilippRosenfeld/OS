@@ -560,6 +560,42 @@ def test_a_window_without_a_shell_draws_its_own_content_and_has_no_cursor():
     assert manager.display.get_cell(left, top).fg_color == NAMED_COLORS["amber"]
 
 
+def test_sprites_of_a_window_follow_it_and_a_window_above_hides_them():
+    class Picture(Window):
+        def render_content(self, x, y, width, height):
+            self.surface.place_sprite(x + 1, y + 2, "logo")
+
+    class Blank(Window):
+        pass
+
+    desk = Desktop()
+    below, manager = desk.open("Below", window_class=Picture, width=30, height=8)
+    left, top = manager.position_of(below)
+    x, y = below.content_rect[:2]
+    assert manager.display.sprites == {(left + x + 1, top + y + 2): "logo"}
+    above, _ = desk.open("Above", window_class=Blank, width=80, height=24)
+    assert manager.display.sprites == {}      # covered
+    above.close()
+    assert manager.display.sprites == {(left + x + 1, top + y + 2): "logo"}
+    beside, _ = desk.open("Beside", window_class=Picture, width=60, height=20)
+    beside_left, beside_top = manager.position_of(beside)
+    assert manager.display.sprites == {(beside_left + x + 1, beside_top + y + 2): "logo"}  # it covers the other
+    beside.close()                            # its sprite goes with it, the other one is back
+    assert manager.display.sprites == {(left + x + 1, top + y + 2): "logo"}
+
+
+def test_the_crop_of_a_windows_sprite_goes_to_the_display_with_it():
+    class Picture(Window):
+        def render_content(self, x, y, width, height):
+            self.surface.place_sprite(x, y, "logo", (1, 2))
+
+    desk = Desktop()
+    window, manager = desk.open("Picture", window_class=Picture, width=30, height=8)
+    left, top = manager.position_of(window)
+    x, y = window.content_rect[:2]
+    assert manager.display.sprite_crops == {(left + x, top + y): (1, 2)}
+
+
 # --- logging ---
 
 def test_the_log_names_the_window_a_command_was_entered_in(caplog):
