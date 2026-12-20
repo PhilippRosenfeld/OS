@@ -189,6 +189,12 @@ class Browser:
         return "\n".join("".join(surface.get_cell(c, r).char for c in range(x, x + self.window._list_width))
                          for r in range(y, y + self.window._rows))
 
+    def row_of(self, text):
+        """The row of the window's surface where `text` is written."""
+        surface = self.window.surface
+        return next(row for row in range(surface.rows)
+                    if text in "".join(surface.get_cell(c, row).char for c in range(surface.cols)))
+
     def cell_of(self, link):
         """The cell where `[[link]]` starts in the reader."""
         surface = self.window.surface
@@ -500,8 +506,8 @@ def test_the_cursor_sits_behind_the_search_text_only_while_typing(browser):
     assert browser.window.cursor() is None
     browser.type("/")
     browser.type("ab")
-    x, y, _, height = browser.window.content_rect
-    assert browser.window.cursor() == (x + len("Search: ") + 2, y + height - 1)
+    x, _, _, _ = browser.window.content_rect
+    assert browser.window.cursor() == (x + len("Search: ") + 2, browser.row_of("Search: ab"))
     browser.enter()
     assert browser.window.cursor() is None
 
@@ -511,7 +517,7 @@ def test_enter_ends_the_typing_and_keeps_the_results(browser):
     browser.type("subnet")
     browser.enter()
     assert not browser.window.typing and browser.window.query == "subnet"
-    assert "2 found" in browser.text and "Esc: clear" in browser.text
+    assert "Search: subnet   2 found" in browser.text and " clear " in browser.text
     browser.type("x")  # no longer typing
     assert browser.window.query == "subnet"
     browser.motion(key.MOTION_DOWN)
@@ -601,3 +607,65 @@ def test_a_search_empties_the_history(browser):
     browser.key(key.ESCAPE)
     browser.back()  # the way back from networking is gone with the search
     assert browser.page == "plain"
+
+
+# --- the window: the buttons ---
+
+def bar_cells(browser):
+    """Per button of the bar: (the cells of its key, of its label, the cell in the gap behind it)."""
+    window, surface = browser.window, browser.window.surface
+    x, y, _, height = window.content_rect
+    top = y + height - window._bar_rows + (window._status() is not None)
+    found = []
+    for row, buttons in enumerate(window._button_rows()):
+        for column, shortcut, label in buttons:
+            start = x + column
+            key_cells = [surface.get_cell(start + i, top + row) for i in range(len(shortcut) + 2)]
+            label_cells = [surface.get_cell(start + len(shortcut) + 2 + i, top + row) for i in range(len(label) + 2)]
+            found.append((key_cells, label_cells, surface.get_cell(start + len(shortcut) + len(label) + 4, top + row)))
+    return found
+
+
+def test_every_key_is_shown_as_a_button_of_its_own(browser):
+    text = browser.text
+    for shortcut, label in [("Up/Dn", "page"), ("PgUp/Dn", "scroll"), ("Tab", "link"), ("Enter", "open"),
+                            ("Bksp", "back"), ("/", "find"), ("Esc", "close")]:
+        assert f" {shortcut} " in text and f" {label} " in text
+    surface = browser.window.surface
+    buttons = bar_cells(browser)
+    assert len(buttons) == 7
+    for key_cells, label_cells, gap in buttons:
+        assert all(cell.bg_color == surface.default_fg and cell.fg_color == surface.default_bg for cell in key_cells)
+        assert all(cell.bg_color not in (surface.default_bg, surface.default_fg) for cell in label_cells)
+        assert gap.bg_color == surface.default_bg  # the buttons are told apart by a gap
+
+
+def test_the_buttons_wrap_into_rows_in_a_narrow_window(browser):
+    browser.window.resize(40, 14)
+    rows = browser.window._button_rows()
+    assert len(rows) > 1 and sum(len(row) for row in rows) == 7
+    width = browser.window.content_rect[2]
+    assert all(row[-1][0] + len(row[-1][1]) + len(row[-1][2]) + 4 <= width for row in rows)
+    assert browser.window._rows >= 1
+    for label in ("page", "scroll", "link", "open", "back", "find", "close"):
+        assert f" {label} " in browser.text
+    browser.motion(key.MOTION_NEXT_PAGE)  # scrolling keeps working
+    browser.motion(key.MOTION_DOWN)
+    assert browser.page == "firewall"
+
+
+def test_the_buttons_name_what_the_keys_do_right_now(browser):
+    assert " close " in browser.text and " clear " not in browser.text
+    browser.type("/")
+    assert all(f" {label} " in browser.text for label in ("done", "cancel", "erase"))
+    assert " scroll " not in browser.text
+    browser.type("sub")
+    browser.enter()
+    assert " clear " in browser.text and " close " not in browser.text and " scroll " in browser.text
+
+
+def test_the_page_scrolls_with_the_keys_the_buttons_name(browser):
+    assert " PgUp/Dn " in browser.text and " scroll " in browser.text
+    browser.motion(key.MOTION_DOWN)
+    browser.motion(key.MOTION_NEXT_PAGE)
+    assert browser.window.scroll > 0

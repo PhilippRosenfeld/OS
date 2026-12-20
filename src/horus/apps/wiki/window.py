@@ -15,7 +15,7 @@ key = pyglet.window.key
 LIST_WIDTH = 24
 MAX_QUERY = 32
 LINK_COLOR = (90, 170, 255)
-HINT = "Up/Down page  Tab link  Enter follow  Bksp back  / search  Esc close"
+BUTTON_SHADE = 0.22  # how far a button lies from the background towards the text color
 SEARCH_PROMPT = "Search: "
 
 
@@ -76,8 +76,13 @@ class WikiWindow(Window):
 
     @property
     def _rows(self) -> int:
-        """Rows for the list and the reader -- the last row of the content area is the status."""
-        return max(1, self.content_rect[3] - 1)
+        """Rows for the list and the reader -- the rows below them are the bar."""
+        return max(1, self.content_rect[3] - self._bar_rows)
+
+    @property
+    def _bar_rows(self) -> int:
+        """Rows of the bar: the search line, if there is a search, and the buttons."""
+        return (self._status() is not None) + len(self._button_rows())
 
     def _reader_lines(self) -> list[str]:
         """What the reader shows, wrapped to it: the selected page -- its title, a rule, a blank
@@ -92,18 +97,38 @@ class WikiWindow(Window):
             lines += textwrap.wrap(line, self._reader_width, break_on_hyphens=False) or [""]
         return lines
 
-    def _status(self) -> str:
+    def _status(self) -> str | None:
+        """The search line -- None without a search."""
         if self.typing:
             return f"{SEARCH_PROMPT}{self.query}"
         if self.query is not None:
-            return f"{SEARCH_PROMPT}{self.query}   {len(self.visible)} found   Esc: clear"
-        return HINT
+            return f"{SEARCH_PROMPT}{self.query}   {len(self.visible)} found"
+        return None
+
+    def _buttons(self) -> list[tuple[str, str]]:
+        """The keys that do something now, as (key, what it does)."""
+        if self.typing:
+            return [("Enter", "done"), ("Esc", "cancel"), ("Bksp", "erase")]
+        return [("Up/Dn", "page"), ("PgUp/Dn", "scroll"), ("Tab", "link"), ("Enter", "open"),
+                ("Bksp", "back"), ("/", "find"), ("Esc", "clear" if self.query is not None else "close")]
+
+    def _button_rows(self) -> list[list[tuple[int, str, str]]]:
+        """The buttons side by side, wrapped to the window's width: (column, key, label) per row."""
+        rows, row, column = [], [], 0
+        for shortcut, label in self._buttons():
+            width = len(f" {shortcut} ") + len(f" {label} ")
+            if row and column + width > self.content_rect[2]:
+                rows.append(row)
+                row, column = [], 0
+            row.append((column, shortcut, label))
+            column += width + 1
+        return rows + [row]
 
     def cursor(self) -> tuple[int, int] | None:
         if not self.typing:
             return None
         x, y, _, height = self.content_rect
-        return x + len(SEARCH_PROMPT) + len(self.query), y + height - 1
+        return x + len(SEARCH_PROMPT) + len(self.query), y + height - self._bar_rows  # the search line opens the bar
 
     # --- drawing ---
 
@@ -126,7 +151,20 @@ class WikiWindow(Window):
         marked = self.links[self.link] if self.link is not None else None
         for row, line in enumerate(self._reader_lines()[self.scroll:self.scroll + rows]):
             self._write_linked(x + list_width + 2, y + row, line, marked)
-        self.write(x, y + height - 1, self._status())
+        self._write_bar(x, y + height - self._bar_rows)
+
+    def _write_bar(self, x: int, top: int) -> None:
+        """Writes the search line, then every button on a face of its own: its key inverted, its label shaded."""
+        status = self._status()
+        if status is not None:
+            self.write(x, top, status)
+            top += 1
+        ink, paper = self.surface.default_fg, self.surface.default_bg
+        face = tuple(round(b + (f - b) * BUTTON_SHADE) for f, b in zip(ink, paper))
+        for row, buttons in enumerate(self._button_rows()):
+            for column, shortcut, label in buttons:
+                self.write(x + column, top + row, f" {shortcut} ", fg=paper, bg=ink)
+                self.write(x + column + len(shortcut) + 2, top + row, f" {label} ", fg=ink, bg=face)
 
     def _write_linked(self, col: int, row: int, line: str, marked: str | None) -> None:
         """Writes `line`, its links colored and the marked one inverted."""
