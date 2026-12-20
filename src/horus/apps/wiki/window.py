@@ -30,7 +30,7 @@ class WikiWindow(Window):
     clears the search -- and, without one, closes the window."""
 
     def __init__(self, ctx: Context, host: HostEntry, port: int, source_ip: str) -> None:
-        super().__init__(ctx, f"Wiki - {host.name}", header_rows=1, close_keys=(), process_name="wiki")
+        super().__init__(ctx, "Wiki", header_rows=1, close_keys=(), process_name="wiki")
         self.host = host
         self.port = port
         self._source_ip = source_ip
@@ -137,7 +137,9 @@ class WikiWindow(Window):
     # --- drawing ---
 
     def render_header(self) -> None:
-        self.header_write(0, 0, f"{self.host.name} [{self.host.ip}]   http, port {self.port}   {len(self.pages)} pages")
+        host, count = f"{self.host.name} [{self.host.ip}]", f"{len(self.pages)} pages"
+        self.header_write(0, 0, host)
+        self.header_write(max(len(host) + 2, self.size[0] - 4 - len(count)), 0, count)  # the count in the right corner
 
     def render_content(self, x: int, y: int, width: int, height: int) -> None:
         rows, list_width = self._rows, self._list_width

@@ -52,5 +52,5 @@ def wiki(ctx, argv: list[str]) -> None:
         ctx.write_line(f"wiki: {entry.name} serves no wiki")
         return
     
-    ctx.write_line(f"Opening the wiki of {entry.name} ({ip_address})...")
+    ctx.write_line(f"Opening the wiki ({ip_address})...")
     show_window(ctx, WikiWindow(ctx, entry, WIKI_PORT, source_ip))

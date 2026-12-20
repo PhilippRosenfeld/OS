@@ -214,8 +214,8 @@ def browser(setup):
 def test_wiki_opens_the_wiki_of_the_host_in_a_window(setup):
     out = setup.run("wiki")
     window = setup.screens.active.focused
-    assert "Opening the wiki of wiki (192.168.1.100)..." in out
-    assert isinstance(window, WikiWindow) and window.title == "Wiki - wiki"
+    assert "Opening the wiki (192.168.1.100)..." in out
+    assert isinstance(window, WikiWindow) and window.title == "Wiki"
     assert setup.processes.get_process(window.pid).name == "wiki"
 
 
@@ -313,9 +313,18 @@ def test_the_window_opens_on_the_start_page_with_all_pages_listed(browser):
     assert [page.name for page in browser.window.visible] == ["index", "firewall", "networking", "plain"]
     assert browser.page == "index"
     text = browser.text
-    assert "wiki [192.168.1.100]" in text and "http, port 80" in text and "4 pages" in text
+    assert "wiki [192.168.1.100]" in text and "4 pages" in text
     assert "Welcome" in text and "Firewall" in text and "Networking" in text and "Plain" in text
     assert "Start with [[networking]] and [[firewall]]." in text
+
+
+def test_the_header_shows_the_host_on_the_left_and_the_page_count_in_the_right_corner(browser):
+    header = browser.text.splitlines()[1]
+    assert header.startswith("| wiki [192.168.1.100]") and header.endswith("4 pages |")
+    browser.window.resize(60, 20)
+    assert browser.text.splitlines()[1].endswith("4 pages |")
+    browser.window.resize(26, 12)  # no room for the count: it must not run into the host
+    assert browser.text.splitlines()[1] == "| wiki [192.168.1.100]   |"
 
 
 def test_the_selected_page_is_inverted_in_the_list(browser):
