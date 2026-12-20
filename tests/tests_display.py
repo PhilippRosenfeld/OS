@@ -1,4 +1,6 @@
+import re
 import struct
+from datetime import datetime
 from unittest.mock import patch
 
 import moderngl
@@ -1078,6 +1080,77 @@ def test_newly_lit_indicator_respects_the_current_blink_phase():
     bar.set_lit("SYS", True)
     col = bar_text(bar).index("SYS")
     assert bar.buffer.get_cell(col, 0).bg_color == bar.buffer.default_bg  # lit, but blinked off right now
+
+
+# --- StatusBar: the date and time ---
+
+NOON = datetime(2026, 12, 20, 17, 52, 8)
+STAMP = "2026-12-20 17:52:08"
+
+
+def make_clock_bar(cols=60, now=NOON, **options):
+    bar = StatusBar(cols, clock=lambda: now, **options)
+    bar.set_visible(True)
+    return bar
+
+
+def test_status_bar_shows_the_date_and_time_at_its_right_end():
+    text = bar_text(make_clock_bar(60))
+    assert text.endswith(STAMP) and text.index(STAMP) == 60 - len(STAMP)
+    for label in LABELS:  # the lights stay where they are
+        assert label in text
+
+
+def test_status_bar_clock_defaults_to_the_system_time():
+    bar = StatusBar(60)
+    bar.set_visible(True)
+    assert re.search(r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$", bar_text(bar))
+
+
+def test_status_bar_clock_is_blank_while_the_bar_is_hidden():
+    bar = make_clock_bar(60)
+    bar.set_visible(False)
+    assert bar_text(bar).strip() == ""
+
+
+def test_status_bar_clock_follows_the_time_on_every_blink():
+    now = {"value": NOON}
+    bar = StatusBar(60, clock=lambda: now["value"])
+    bar.set_visible(True)
+    now["value"] = datetime(2027, 1, 2, 3, 4, 5)
+    bar._toggle_blink(dt=0.0)  # the running blink timer re-renders like this
+    assert bar_text(bar).endswith("2027-01-02 03:04:05")
+
+
+def test_status_bar_clock_needs_room_beside_the_lights():
+    lights = len(" PWR ") + len(" TEMP ") + len(" SYS ") + len(" MSC ") + 4  # each followed by a 1-cell gap
+    fits = lights + len(STAMP)
+    assert STAMP in bar_text(make_clock_bar(fits))
+    too_narrow = bar_text(make_clock_bar(fits - 1))
+    assert "2026" not in too_narrow and all(label in too_narrow for label in LABELS)
+
+
+def test_status_bar_clock_follows_a_resize():
+    bar = make_clock_bar(60)
+    bar.resize(80)
+    text = bar_text(bar)
+    assert text.endswith(STAMP) and text.count(STAMP) == 1 and len(text) == 80
+
+
+def test_status_bar_clock_uses_the_text_color_of_the_source_buffer():
+    source = ScreenBuffer(60, 24)
+    source.set_default_color(fg=NAMED_COLORS["cyan"])
+    bar = make_clock_bar(60, source_buffer=source)
+    col = bar_text(bar).index(STAMP)
+    assert bar.buffer.get_cell(col, 0).fg_color == NAMED_COLORS["cyan"]
+
+
+def test_status_bar_clock_does_not_disturb_a_lit_light():
+    bar = make_clock_bar(60)
+    bar.set_lit("PWR", True)
+    col = bar_text(bar).index("PWR")
+    assert bar.buffer.get_cell(col, 0).bg_color == NAMED_COLORS["amber"]
+    assert bar_text(bar).endswith(STAMP)
 
 
 # --- fixed char size (boot/menus/sys ignore the user's font size) ---

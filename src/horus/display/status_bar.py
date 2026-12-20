@@ -1,9 +1,13 @@
+from datetime import datetime
+from typing import Callable
+
 import pyglet
 
 from horus.display.colors import NAMED_COLORS
 from horus.display.screen_buffer import ScreenBuffer
 
 LABELS = ("PWR", "TEMP", "SYS", "MSC")
+CLOCK_FORMAT = "%Y-%m-%d %H:%M:%S"
 
 
 class StatusBar:
@@ -27,10 +31,17 @@ class StatusBar:
     `start_blinking(interval)` seconds, which is enough to pick it up. The
     lit background always stays amber regardless -- that's the warning-light
     color, not a themeable one. Falls back to the buffer's own default_fg
-    for unlit text when no source is given (e.g. in isolation, tests)."""
+    for unlit text when no source is given (e.g. in isolation, tests).
 
-    def __init__(self, cols: int, source_buffer: ScreenBuffer | None = None) -> None:
+    The date and time sit at the right end of the row -- if there is room
+    left beside the lights -- and, like everything else here, are redrawn
+    on every render, so the blinking timer keeps the seconds running.
+    `clock` tells the time (the system's, by default)."""
+
+    def __init__(self, cols: int, source_buffer: ScreenBuffer | None = None,
+                 clock: Callable[[], datetime] = datetime.now) -> None:
         self.buffer = ScreenBuffer(cols, 1)
+        self._clock = clock
         self._source_buffer = source_buffer
         self._lit = dict.fromkeys(LABELS, False)
         self._visible = False
@@ -91,3 +102,6 @@ class StatusBar:
             bg = NAMED_COLORS["amber"] if lit else self.buffer.default_bg
             self.buffer.write_string(col, 0, text, fg=fg, bg=bg)
             col += len(text) + 1  # 1-cell gap between lights
+        stamp = self._clock().strftime(CLOCK_FORMAT)
+        if self.buffer.cols - len(stamp) >= col:  # room left beside the lights
+            self.buffer.write_string(self.buffer.cols - len(stamp), 0, stamp, fg=text_color)
