@@ -1,0 +1,4 @@
+Welcome to the wiki
+
+This wiki explains the OS. Start with [[networking]],
+then read about [[firewall]].
