@@ -44,6 +44,8 @@ class ScreenBuffer:
                                                           # see display.sprite_atlas.SpriteAtlas and
                                                           # Renderer._composite_sprites() for how these
                                                           # get drawn
+        self._sprite_crops: dict[tuple[int, int], tuple[int, int]] = {}  # anchor -> (first row, rows) of the
+                                                                         # part of its sprite that shows
         self.view_offset = 0  # rows of scrollback shown at the top of the view instead of live content
         self.inset: Inset | None = None  # see set_inset
         self.default_fg: tuple[int, int, int] = NAMED_COLORS.get("green")
@@ -87,24 +89,38 @@ class ScreenBuffer:
         end_row = min(row, self.rows - 1)
         return end_row - start_row + 1
 
-    def place_sprite(self, col: int, row: int, name: str) -> None:
+    def place_sprite(self, col: int, row: int, name: str, crop: tuple[int, int] | None = None) -> None:
         """Anchors a named sprite (see display.sprite_atlas.SpriteAtlas) with
         its top-left corner at (col, row) in character-cell units. The
         sprite typically spans several cells -- how many depends on its
         native pixel size and the current char size (see
         SpriteAtlas.cell_span) -- but only the anchor is tracked here; the
-        Renderer looks up the actual footprint at draw time."""
+        Renderer looks up the actual footprint at draw time.
+
+        `crop` = (first, count) shows only `count` cell rows of the sprite,
+        from its row `first` on, at the anchor -- for a sprite that is
+        scrolled partly out of a view."""
         self._sprites[(col, row)] = name
+        if crop is None:
+            self._sprite_crops.pop((col, row), None)
+        else:
+            self._sprite_crops[(col, row)] = crop
         self.dirty = True
 
     def clear_sprite(self, col: int, row: int) -> None:
         """Removes a sprite anchored at (col, row). No-op if there wasn't one."""
+        self._sprite_crops.pop((col, row), None)
         if self._sprites.pop((col, row), None) is not None:
             self.dirty = True
 
     @property
     def sprites(self) -> dict[tuple[int, int], str]:
         return self._sprites
+
+    @property
+    def sprite_crops(self) -> dict[tuple[int, int], tuple[int, int]]:
+        """The (first row, rows) that show of the sprites placed with a crop, by anchor."""
+        return self._sprite_crops
 
     def scroll(self, direction: str, lines: int) -> None:
         """Scroll the screen buffer in the specified direction ('u', 'd', 'l', 'r') for a given number of lines.
@@ -215,6 +231,7 @@ class ScreenBuffer:
         self._scrollback = []
         self._scrolled = 0
         self._sprites = {}
+        self._sprite_crops = {}
         self.inset = None
         self.view_offset = 0
         self.dirty = True
@@ -279,6 +296,7 @@ class ScreenBuffer:
             "writes": list(self._writes),
             "scrolled": self._scrolled,
             "sprites": dict(self._sprites),
+            "sprite_crops": dict(self._sprite_crops),
             "inset": self.inset,
             "cursor_col": self.cursor_col,
             "cursor_row": self.cursor_row,
@@ -305,6 +323,7 @@ class ScreenBuffer:
         self._writes = list(snapshot["writes"])
         self._scrolled = snapshot.get("scrolled", 0)
         self._sprites = dict(snapshot.get("sprites", {}))
+        self._sprite_crops = dict(snapshot.get("sprite_crops", {}))
         self.inset = snapshot.get("inset")
         self.cursor_col = min(snapshot["cursor_col"], self.cols - 1)
         self.cursor_row = min(snapshot["cursor_row"], self.rows - 1)

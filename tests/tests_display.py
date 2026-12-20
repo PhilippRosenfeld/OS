@@ -563,6 +563,29 @@ def test_snapshot_restore_round_trips_sprites():
     assert buffer.sprites == {(1, 0): "disk"}
 
 
+def test_place_sprite_with_a_crop_keeps_it_until_the_sprite_is_cleared_or_placed_again():
+    buffer = ScreenBuffer(5, 4)
+    buffer.place_sprite(1, 0, "disk", crop=(1, 2))
+    assert buffer.sprite_crops == {(1, 0): (1, 2)}
+    buffer.place_sprite(1, 0, "disk")  # placed whole again
+    assert buffer.sprite_crops == {}
+    buffer.place_sprite(1, 0, "disk", crop=(0, 1))
+    buffer.clear_sprite(1, 0)
+    assert buffer.sprite_crops == {}
+    buffer.place_sprite(2, 1, "disk", crop=(0, 1))
+    buffer.clear()
+    assert buffer.sprite_crops == {}
+
+
+def test_snapshot_restore_round_trips_sprite_crops():
+    buffer = ScreenBuffer(5, 4)
+    buffer.place_sprite(1, 0, "disk", crop=(1, 2))
+    snap = buffer.snapshot()
+    buffer.clear()
+    buffer.restore(snap)
+    assert buffer.sprite_crops == {(1, 0): (1, 2)}
+
+
 # --- FontAtlas / FontRegistry ---
 
 def test_font_atlas_rasterizes_printable_ascii_plus_the_extra_glyphs():
@@ -837,6 +860,22 @@ def test_renderer_composites_an_opaque_sprite_onto_the_pixel_buffer(tmp_path):
     assert tuple(renderer._pixel_buffer[1, 1]) == (255, 0, 0)
     # outside the 2x2 sprite but still inside the same char cell -- untouched background
     assert tuple(renderer._pixel_buffer[0, 3]) == buffer.default_bg
+
+
+def test_renderer_draws_only_the_cropped_cell_rows_of_a_sprite(tmp_path):
+    stripes = Image.new("RGBA", (8, 48), (255, 0, 0, 255))  # three cell rows: red, green, blue
+    stripes.paste((0, 255, 0, 255), (0, 16, 8, 32))
+    stripes.paste((0, 0, 255, 255), (0, 32, 8, 48))
+    stripes.save(tmp_path / "stripes.png")
+    renderer, buffer, _ = make_renderer(cols=10, rows=5, sprite_atlas=SpriteAtlas(tmp_path))
+    buffer.cursor_enabled = False
+    buffer.place_sprite(2, 1, "stripes", crop=(1, 1))  # the green one, at the anchor
+    renderer.render(200, 100)
+
+    assert tuple(renderer._pixel_buffer[16, 16]) == (0, 255, 0)
+    assert tuple(renderer._pixel_buffer[31, 23]) == (0, 255, 0)
+    assert tuple(renderer._pixel_buffer[32, 16]) == buffer.default_bg  # not the blue one below it
+    assert tuple(renderer._pixel_buffer[15, 16]) == buffer.default_bg
 
 
 def test_renderer_alpha_blends_a_semi_transparent_sprite(tmp_path):

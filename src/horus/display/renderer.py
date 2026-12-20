@@ -242,6 +242,9 @@ class Renderer:
             if col < 0 or row < 0 or not self.sprite_atlas.exists(name):
                 continue
             sprite = self.sprite_atlas.get(name, scale)
+            crop = self.screen_buffer.sprite_crops.get((col, row))
+            if crop is not None:  # only some of its cell rows show
+                sprite = sprite[crop[0] * char_height:(crop[0] + crop[1]) * char_height]
             x0, y0 = col * char_width, row * char_height
             if x0 >= buffer_width or y0 >= buffer_height:
                 continue
