@@ -54,6 +54,10 @@ class WikiWindow(Window):
     def links(self) -> tuple[str, ...]:
         return self.page.links if self.page is not None and self.missing is None else ()
 
+    def preferred_size(self, cols: int, rows: int) -> tuple[int, int]:
+        """The whole screen, like the sys screens -- a wiki is read, not kept beside a shell."""
+        return cols, rows
+
     def on_open(self) -> None:
         ports = self.parent_ctx.port_table
         if ports is not None and self.pid is not None:

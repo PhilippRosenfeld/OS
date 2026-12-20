@@ -361,12 +361,13 @@ def test_another_page_starts_at_its_top(browser):
     assert browser.window.scroll == 0 and "Rule 1:" in browser.text
 
 
-def test_a_window_that_shrinks_keeps_the_scroll_within_the_page(browser):
+def test_a_window_that_grows_keeps_the_scroll_within_the_page(browser):
     browser.motion(key.MOTION_DOWN)
     for _ in range(10):
         browser.motion(key.MOTION_NEXT_PAGE)
-    browser.window.resize(60, 30)
-    assert browser.window.scroll <= len(browser.window._reader_lines()) - browser.window._rows
+    assert browser.window.scroll == 12
+    browser.window.resize(100, 35)  # taller: less to scroll, so the scroll has to follow
+    assert browser.window.scroll == len(browser.window._reader_lines()) - browser.window._rows < 12
     assert "Back to the [[index]]." in browser.text
     browser.window.resize(40, 12)  # narrow: the list gets a third, long lines wrap
     assert "Firewall" in browser.text
@@ -669,3 +670,12 @@ def test_the_page_scrolls_with_the_keys_the_buttons_name(browser):
     browser.motion(key.MOTION_DOWN)
     browser.motion(key.MOTION_NEXT_PAGE)
     assert browser.window.scroll > 0
+
+
+def test_the_window_fills_the_whole_screen_like_the_sys_screens(browser):
+    buffer = browser.setup.buffer
+    assert browser.window.size == (buffer.cols, buffer.rows)
+    assert browser.manager.position_of(browser.window) == (0, 0)
+    buffer.resize(120, 40)
+    browser.manager._tick(0)  # the manager notices the new grid and re-fits its windows
+    assert browser.window.size == (120, 40)
