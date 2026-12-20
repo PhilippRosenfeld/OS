@@ -492,7 +492,7 @@ def test_keys_without_a_target_change_nothing(browser):
 # --- the window: search ---
 
 def test_search_narrows_the_list_while_typing(browser):
-    browser.type("/")
+    browser.type("+")
     assert browser.window.typing and browser.window.query == ""
     assert "Search: " in browser.text and len(browser.window.visible) == 4
     browser.type("sub")
@@ -503,7 +503,7 @@ def test_search_narrows_the_list_while_typing(browser):
 
 
 def test_search_shows_the_pages_it_found_and_selects_the_first(browser):
-    browser.type("/")
+    browser.type("+")
     browser.type("subnet")
     assert [page.name for page in browser.window.visible] == ["networking", "plain"]
     assert browser.page == "networking" and "Hosts live in subnets." in browser.text
@@ -514,7 +514,7 @@ def test_search_shows_the_pages_it_found_and_selects_the_first(browser):
 
 def test_the_cursor_sits_behind_the_search_text_only_while_typing(browser):
     assert browser.window.cursor() is None
-    browser.type("/")
+    browser.type("+")
     browser.type("ab")
     x, _, _, _ = browser.window.content_rect
     assert browser.window.cursor() == (x + len("Search: ") + 2, browser.row_of("Search: ab"))
@@ -523,7 +523,7 @@ def test_the_cursor_sits_behind_the_search_text_only_while_typing(browser):
 
 
 def test_enter_ends_the_typing_and_keeps_the_results(browser):
-    browser.type("/")
+    browser.type("+")
     browser.type("subnet")
     browser.enter()
     assert not browser.window.typing and browser.window.query == "subnet"
@@ -535,7 +535,7 @@ def test_enter_ends_the_typing_and_keeps_the_results(browser):
 
 
 def test_backspace_edits_the_search_and_widens_the_results(browser):
-    browser.type("/")
+    browser.type("+")
     browser.type("subnetx")
     assert browser.window.visible == [] and browser.page is None
     assert "No page matches 'subnetx'." in browser.text
@@ -547,7 +547,7 @@ def test_backspace_edits_the_search_and_widens_the_results(browser):
 
 
 def test_escape_clears_the_search_and_keeps_the_page_that_was_shown(browser):
-    browser.type("/")
+    browser.type("+")
     browser.type("subnet")
     browser.enter()
     browser.motion(key.MOTION_DOWN)  # plain
@@ -558,7 +558,7 @@ def test_escape_clears_the_search_and_keeps_the_page_that_was_shown(browser):
 
 
 def test_escape_while_typing_also_clears_the_search(browser):
-    browser.type("/")
+    browser.type("+")
     browser.type("sub")
     browser.key(key.ESCAPE)
     assert browser.window.is_open and not browser.window.typing and browser.window.query is None
@@ -567,14 +567,14 @@ def test_escape_while_typing_also_clears_the_search(browser):
 
 
 def test_escape_after_a_search_without_results_shows_the_start_page_again(browser):
-    browser.type("/")
+    browser.type("+")
     browser.type("zzz")
     browser.key(key.ESCAPE)
     assert browser.page == "index" and browser.window.scroll == 0
 
 
 def test_a_link_to_a_page_the_search_hides_ends_the_search(browser):
-    browser.type("/")
+    browser.type("+")
     browser.type("subnet")
     browser.enter()
     browser.tab()
@@ -584,7 +584,7 @@ def test_a_link_to_a_page_the_search_hides_ends_the_search(browser):
 
 
 def test_a_link_to_a_page_among_the_results_keeps_the_search(browser):
-    browser.type("/")
+    browser.type("+")
     browser.type("[[")  # every page with a link
     browser.enter()
     assert [page.name for page in browser.window.visible] == ["firewall", "networking", "index"]
@@ -596,7 +596,7 @@ def test_a_link_to_a_page_among_the_results_keeps_the_search(browser):
 
 
 def test_the_search_text_has_a_limit(browser):
-    browser.type("/")
+    browser.type("+")
     browser.type("a" * (MAX_QUERY + 10))
     assert len(browser.window.query) == MAX_QUERY
     browser.type("\t\n")  # not printable
@@ -604,7 +604,7 @@ def test_the_search_text_has_a_limit(browser):
 
 
 def test_tab_does_not_mark_links_while_typing(browser):
-    browser.type("/")
+    browser.type("+")
     browser.tab()
     assert browser.marked is None
 
@@ -612,7 +612,7 @@ def test_tab_does_not_mark_links_while_typing(browser):
 def test_a_search_empties_the_history(browser):
     browser.tab()
     browser.enter()  # index -> networking
-    browser.type("/")
+    browser.type("+")
     browser.type("plain")
     browser.key(key.ESCAPE)
     browser.back()  # the way back from networking is gone with the search
@@ -639,7 +639,7 @@ def bar_cells(browser):
 def test_every_key_is_shown_as_a_button_of_its_own(browser):
     text = browser.text
     for shortcut, label in [("Up/Dn", "page"), ("PgUp/Dn", "scroll"), ("Tab", "link"), ("Enter", "open"),
-                            ("Bksp", "back"), ("/", "find"), ("Esc", "close")]:
+                            ("Bksp", "back"), ("+", "find"), ("Esc", "close")]:
         assert f" {shortcut} " in text and f" {label} " in text
     surface = browser.window.surface
     buttons = bar_cells(browser)
@@ -666,7 +666,7 @@ def test_the_buttons_wrap_into_rows_in_a_narrow_window(browser):
 
 def test_the_buttons_name_what_the_keys_do_right_now(browser):
     assert " close " in browser.text and " clear " not in browser.text
-    browser.type("/")
+    browser.type("+")
     assert all(f" {label} " in browser.text for label in ("done", "cancel", "erase"))
     assert " scroll " not in browser.text
     browser.type("sub")

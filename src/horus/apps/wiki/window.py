@@ -25,7 +25,7 @@ class WikiWindow(Window):
 
     Up/Down pick a page from the list, PgUp/PgDn scroll it. Tab / Shift+Tab
     mark the links of the page, Enter follows the marked one and Backspace
-    goes back to where the links led from. "/" searches: the list narrows
+    goes back to where the links led from. "+" searches: the list narrows
     to the pages that contain what is typed, Enter ends the typing, Esc
     clears the search -- and, without one, closes the window."""
 
@@ -114,7 +114,7 @@ class WikiWindow(Window):
         if self.typing:
             return [("Enter", "done"), ("Esc", "cancel"), ("Bksp", "erase")]
         return [("Up/Dn", "page"), ("PgUp/Dn", "scroll"), ("Tab", "link"), ("Enter", "open"),
-                ("Bksp", "back"), ("/", "find"), ("Esc", "clear" if self.query is not None else "close")]
+                ("Bksp", "back"), ("+", "find"), ("Esc", "clear" if self.query is not None else "close")]
 
     def _button_rows(self) -> list[list[tuple[int, str, str]]]:
         """The buttons side by side, wrapped to the window's width: (column, key, label) per row."""
@@ -238,7 +238,7 @@ class WikiWindow(Window):
                 if char.isprintable() and len(self.query) < MAX_QUERY:
                     self.query += char
             self._refilter()
-        elif text == "/":
+        elif text == "+":
             self.query, self.typing = "", True
             self._refilter()
         self.render()
