@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import pyglet
 import pytest
+from PIL import Image
 
 from horus.apps.wiki import pages as wiki_pages
 from horus.apps.wiki.pages import START_PAGE, Page, load_pages, ordered, search
@@ -688,3 +689,124 @@ def test_the_window_fills_the_whole_screen_like_the_sys_screens(browser):
     buffer.resize(120, 40)
     browser.manager._tick(0)  # the manager notices the new grid and re-fits its windows
     assert browser.window.size == (120, 40)
+
+
+# --- the window: pictures ---
+
+def make_picture(folder, name, width, height):
+    Image.new("RGBA", (width, height), (255, 0, 0, 255)).save(folder / f"{name}.png")
+
+
+@pytest.fixture
+def pictures(wiki_dir):
+    """Pages with pictures: logo is 4 x 3 cells, banner is wider than the reader, huge taller than the window."""
+    make_picture(wiki_dir, "logo", 32, 48)
+    make_picture(wiki_dir, "banner", 8 * 90, 16)
+    make_picture(wiki_dir, "huge", 8, 16 * 40)
+    (wiki_dir / "pictures.txt").write_text(
+        "Pictures\n\nBefore\n{{logo}}\nAfter\n" + "".join(f"Line {n}\n" for n in range(40)) + "{{logo}}\nEnd\n",
+        encoding="utf-8")
+    (wiki_dir / "broken.txt").write_text(
+        "Broken\n\n{{gone}}\n{{banner}}\n{{huge}}\n{{..}}\nEnd\n", encoding="utf-8")
+    (wiki_dir / "damaged.png").write_bytes(b"not a picture")
+    (wiki_dir / "damage.txt").write_text("Damage\n\n{{damaged}}\nEnd\n", encoding="utf-8")
+
+
+def open_page(browser, name):
+    for _ in range(10):
+        if browser.page == name:
+            return
+        browser.motion(key.MOTION_DOWN)
+    raise AssertionError(f"no page {name}")
+
+
+def test_image_path_finds_the_picture_of_a_wiki(pictures, wiki_dir):
+    assert wiki_pages.image_path("wiki", "logo") == wiki_dir / "logo.png"
+    assert wiki_pages.image_path("wiki", "gone") is None
+    assert wiki_pages.image_path("nowhere", "logo") is None
+    assert wiki_pages.image_path("wiki", "../wiki/logo") is None  # nothing outside the folder of the page
+
+
+def test_pictures_may_be_jpegs_and_a_png_comes_first(pictures, setup, wiki_dir):
+    Image.new("RGB", (32, 48), (0, 0, 255)).save(wiki_dir / "photo.jpg")
+    Image.new("RGB", (16, 16), (0, 0, 255)).save(wiki_dir / "scan.jpeg")
+    Image.new("RGB", (16, 16), (0, 0, 255)).save(wiki_dir / "logo.jpg")  # next to logo.png
+    assert wiki_pages.image_path("wiki", "photo") == wiki_dir / "photo.jpg"
+    assert wiki_pages.image_path("wiki", "scan") == wiki_dir / "scan.jpeg"
+    assert wiki_pages.image_path("wiki", "logo") == wiki_dir / "logo.png"
+    assert wiki_pages.image_path("wiki", "photo.gif") is None
+    (wiki_dir / "gallery.txt").write_text("Gallery\n\nBefore\n{{photo}}\nAfter\n", encoding="utf-8")
+    browser = Browser(setup)
+    open_page(browser, "gallery")
+    assert browser.window.surface.sprites == {(browser.window.content_rect[0] + browser.window._list_width + 2,
+                                               browser.row_of("Before") + 1): str(wiki_dir / "photo.jpg")}
+    assert browser.row_of("After") == browser.row_of("Before") + 1 + 3
+
+
+def test_a_picture_line_keeps_as_many_lines_free_as_the_picture_covers(pictures, setup):
+    browser = Browser(setup)
+    open_page(browser, "pictures")
+    window = browser.window
+    x, y, _, _ = window.content_rect
+    column = x + window._list_width + 2
+    sprites = window.surface.sprites
+    assert sprites == {(column, browser.row_of("Before") + 1): str(wiki_pages.image_path("wiki", "logo"))}
+    assert browser.row_of("After") == browser.row_of("Before") + 1 + 3  # the three lines of the picture in between
+    assert "{{logo}}" not in browser.text
+
+
+def test_a_picture_scrolled_partly_out_of_view_shows_the_rest(pictures, setup):
+    browser = Browser(setup)
+    open_page(browser, "pictures")
+    window = browser.window
+    (first, (_, covered)), (last, _) = list(window._reader_layout()[1].items())
+    top = window.content_rect[1]
+
+    def drawn(scroll):
+        window.scroll = scroll
+        window.render()
+        return next(iter(window.surface.sprites), None), dict(window.surface.sprite_crops)
+
+    column = window.content_rect[0] + window._list_width + 2
+    assert drawn(first) == ((column, top), {})                                # all of it, at the top
+    assert drawn(first + 1) == ((column, top), {(column, top): (1, covered - 1)})  # its first line is cut off
+    assert drawn(first + covered) == (None, {})                              # all of it is above
+    bottom = last + covered - window._rows                                     # its last line is the bottom one
+    assert drawn(bottom) == ((column, top + window._rows - covered), {})
+    assert drawn(bottom - 1) == ((column, top + window._rows - covered + 1), {(column, top + window._rows - covered + 1): (0, covered - 1)})
+    assert drawn(0)[0] == (column, top + first)                              # the other one is still below
+
+
+def test_the_buttons_stay_at_the_bottom_whatever_a_page_shows(pictures, setup):
+    browser = Browser(setup)
+    bottom = browser.row_of("close")
+    open_page(browser, "pictures")
+    assert browser.row_of("close") == bottom
+
+
+def test_a_picture_that_cannot_be_shown_leaves_a_note(pictures, setup):
+    browser = Browser(setup)
+    open_page(browser, "broken")
+    text = browser.text
+    assert "(no picture: gone)" in text
+    assert "(picture too big: banner)" in text
+    assert "(picture too big: huge)" in text
+    assert "{{..}}" in text  # not a name: just text
+    assert "End" in text and browser.window.surface.sprites == {}
+
+
+def test_a_damaged_picture_file_leaves_a_note(pictures, setup):
+    browser = Browser(setup)
+    open_page(browser, "damage")
+    assert "(no picture: damaged)" in browser.text and browser.window.surface.sprites == {}
+
+
+def test_the_window_manager_shows_the_picture_where_the_window_draws_it(pictures, setup):
+    browser = Browser(setup)
+    open_page(browser, "pictures")
+    left, top = browser.manager.position_of(browser.window)
+    assert browser.manager.display.sprites == {(left + col, top + row): name
+                                               for (col, row), name in browser.window.surface.sprites.items()}
+    assert browser.manager.display.sprites
+    browser.motion(key.MOTION_UP)  # a page without pictures
+    assert browser.manager.display.sprites == {}

@@ -4,8 +4,9 @@ import textwrap
 
 import pyglet
 
-from horus.apps.wiki.pages import LINK, Page, load_pages, ordered, search
+from horus.apps.wiki.pages import IMAGE, LINK, Page, image_path, load_pages, ordered, search
 from horus.apps.window import Window
+from horus.display.sprite_atlas import SpriteAtlas
 from horus.network.connection import Connection
 from horus.network.hosts import HostEntry
 from horus.session.context import Context
@@ -17,6 +18,7 @@ MAX_QUERY = 32
 LINK_COLOR = (90, 170, 255)
 BUTTON_SHADE = 0.22  # how far a button lies from the background towards the text color
 SEARCH_PROMPT = "Search: "
+BASE_CELL = (8, 16)  # the glyph size sprites are measured in -- the renderer enlarges both alike
 
 
 class WikiWindow(Window):
@@ -27,7 +29,13 @@ class WikiWindow(Window):
     mark the links of the page, Enter follows the marked one and Backspace
     goes back to where the links led from. "+" searches: the list narrows
     to the pages that contain what is typed, Enter ends the typing, Esc
-    clears the search -- and, without one, closes the window."""
+    clears the search -- and, without one, closes the window.
+
+    A page shows a picture where a line of it holds only {{name}}: the
+    window keeps as many lines free as the picture covers and draws it as a
+    sprite -- only as much of it as the reader shows, when it is scrolled
+    partly out of view. One that does not fit the reader or whose file is
+    missing shows a note instead."""
 
     def __init__(self, ctx: Context, host: HostEntry, port: int, source_ip: str) -> None:
         super().__init__(ctx, "Wiki", header_rows=1, close_keys=(), process_name="wiki")
@@ -45,6 +53,7 @@ class WikiWindow(Window):
         self.history: list[str] = []        # the pages links were followed from
         self.query: str | None = None       # None: no search
         self.typing = False                 # the search is still being typed
+        self._pictures = SpriteAtlas()      # tells how many cells a picture covers
 
     @property
     def page(self) -> Page | None:
@@ -89,17 +98,44 @@ class WikiWindow(Window):
         return (self._status() is not None) + len(self._button_rows())
 
     def _reader_lines(self) -> list[str]:
+        return self._reader_layout()[0]
+
+    def _reader_layout(self) -> tuple[list[str], dict[int, tuple[str, int]]]:
         """What the reader shows, wrapped to it: the selected page -- its title, a rule, a blank
-        line, then its text; every line of the file wraps on its own, so its line breaks stay."""
+        line, then its text; every line of the file wraps on its own, so its line breaks stay.
+        And the pictures: for the first of the blank lines kept free for one, its file and
+        how many lines it covers."""
         if self.missing is not None:
-            return [f"Not found: {self.missing}", "", "This wiki has no such page.", "Backspace goes back."]
+            return [f"Not found: {self.missing}", "", "This wiki has no such page.", "Backspace goes back."], {}
         page = self.page
         if page is None:
-            return [f"No page matches '{self.query}'."] if self.query else ["No pages."]
-        lines = [page.title, "-" * min(len(page.title), self._reader_width), ""]
+            return [f"No page matches '{self.query}'."] if self.query else ["No pages."], {}
+        lines, pictures = [page.title, "-" * min(len(page.title), self._reader_width), ""], {}
         for line in page.text.splitlines():
-            lines += textwrap.wrap(line, self._reader_width, break_on_hyphens=False) or [""]
-        return lines
+            picture = IMAGE.fullmatch(line.strip())
+            if picture is None:
+                lines += textwrap.wrap(line, self._reader_width, break_on_hyphens=False) or [""]
+                continue
+            name = picture.group(1)
+            path = image_path(self.host.name, name)
+            cells = self._cells_of(path)
+            if cells is None:
+                lines.append(f"(no picture: {name})")
+            elif cells[0] > self._reader_width or cells[1] > self._rows:
+                lines.append(f"(picture too big: {name})")
+            else:
+                pictures[len(lines)] = (str(path), cells[1])
+                lines += [""] * cells[1]
+        return lines, pictures
+
+    def _cells_of(self, path) -> tuple[int, int] | None:
+        """How many (columns, lines) the picture in `path` covers -- None if there is none or it cannot be read."""
+        if path is None:
+            return None
+        try:
+            return self._pictures.cell_span(str(path), *BASE_CELL)
+        except (OSError, ValueError):
+            return None
 
     def _status(self) -> str | None:
         """The search line -- None without a search."""
@@ -155,8 +191,14 @@ class WikiWindow(Window):
 
         self._scroll_by(0)  # the window may have got taller since
         marked = self.links[self.link] if self.link is not None else None
-        for row, line in enumerate(self._reader_lines()[self.scroll:self.scroll + rows]):
+        lines, pictures = self._reader_layout()
+        for row, line in enumerate(lines[self.scroll:self.scroll + rows]):
             self._write_linked(x + list_width + 2, y + row, line, marked)
+        for first, (sprite, covered) in pictures.items():
+            top, bottom = max(first, self.scroll), min(first + covered, self.scroll + rows)  # the part in view
+            if top < bottom:
+                crop = None if (top, bottom) == (first, first + covered) else (top - first, bottom - top)
+                self.surface.place_sprite(x + list_width + 2, y + top - self.scroll, sprite, crop)
         self._write_bar(x, y + height - self._bar_rows)
 
     def _write_bar(self, x: int, top: int) -> None:
