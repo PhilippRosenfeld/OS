@@ -6,7 +6,8 @@ from horus.session.auth import verify_password
 
 
 def _build_color_parser() -> CommandArgumentParser:
-    parser = CommandArgumentParser(prog="color", add_help=True, description="Set terminal colors")
+    parser = CommandArgumentParser(prog="color", add_help=True, description="Set terminal colors",
+                                    epilog=f"Colors: {', '.join(NAMED_COLORS)}")
     parser.add_argument("-f", "--fg", default=None, help="Foreground color")
     parser.add_argument("-b", "--bg", default=None, help="Background color")
     parser.add_argument("-o", "--omnia", action="store_true", help="Changes the colors retroactively")
@@ -41,7 +42,7 @@ def color(ctx, argv: list[str]) -> None:
 
     if fg is None and bg is None:
         ctx.write_line(_color_parser.format_usage().strip())
-        ctx.write_line(f"Colors: {', '.join(NAMED_COLORS)}")
+        ctx.write_line(_color_parser.epilog)
         return
 
     ctx.screen.set_default_color(fg, bg)

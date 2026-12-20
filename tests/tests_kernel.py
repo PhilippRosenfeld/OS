@@ -375,6 +375,14 @@ def test_color_with_no_arguments_shows_its_usage_and_the_colors():
     assert (buffer.default_fg, buffer.default_bg) == original
 
 
+def test_color_help_lists_the_available_colors():
+    ctx, buffer = make_context(cols=80, rows=15)
+    color(ctx, ["--help"])
+    text = full_text(buffer)
+    assert "usage: color" in text and "Colors: " in text
+    assert all(name in text for name in NAMED_COLORS)
+
+
 # --- su command ---
 
 def make_user_context(cols=60, rows=10):
