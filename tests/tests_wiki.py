@@ -810,3 +810,32 @@ def test_the_window_manager_shows_the_picture_where_the_window_draws_it(pictures
     assert browser.manager.display.sprites
     browser.motion(key.MOTION_UP)  # a page without pictures
     assert browser.manager.display.sprites == {}
+
+
+# --- the window: grouped titles ---
+
+@pytest.fixture
+def groups(wiki_dir):
+    (wiki_dir / "hardware.txt").write_text("Hardware\n\nThe parts.\n", encoding="utf-8")
+    (wiki_dir / "cpu.txt").write_text("Hardware: CPU\n\nThe processor.\n", encoding="utf-8")
+
+
+def list_lines(browser):
+    return [line.rstrip() for line in browser.list_text.splitlines()]
+
+
+def test_the_list_indents_the_pages_of_a_group_instead_of_repeating_its_name(groups, setup):
+    browser = Browser(setup)
+    lines = list_lines(browser)
+    assert " Hardware" in lines and "   CPU" in lines
+    assert lines.index("   CPU") == lines.index(" Hardware") + 1
+    assert "Hardware: CPU" not in browser.list_text
+    open_page(browser, "cpu")
+    assert "Hardware: CPU" in browser.text  # the page itself keeps its whole title
+
+
+def test_a_search_lists_the_whole_titles(groups, setup):
+    browser = Browser(setup)
+    browser.type("+")
+    browser.type("processor")
+    assert list_lines(browser)[0] == " Hardware: CPU"

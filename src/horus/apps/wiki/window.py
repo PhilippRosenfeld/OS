@@ -181,7 +181,7 @@ class WikiWindow(Window):
         rows, list_width = self._rows, self._list_width
         first = max(0, self.selected - rows + 1)
         for row, page in enumerate(self.visible[first:first + rows]):
-            text = f" {page.title}"[:list_width].ljust(list_width)
+            text = self._list_label(page)[:list_width].ljust(list_width)
             if first + row == self.selected:
                 self.write(x, y + row, text, fg=self.surface.default_bg, bg=self.surface.default_fg)
             else:
@@ -200,6 +200,12 @@ class WikiWindow(Window):
                 crop = None if (top, bottom) == (first, first + covered) else (top - first, bottom - top)
                 self.surface.place_sprite(x + list_width + 2, y + top - self.scroll, sprite, crop)
         self._write_bar(x, y + height - self._bar_rows)
+
+    def _list_label(self, page: Page) -> str:
+        """How the list names a page: "Hardware: CPU" stands indented as "CPU" below "Hardware" --
+        but a search takes the pages out of their groups, so it lists the whole titles."""
+        _, colon, name = page.title.partition(": ")
+        return f"   {name}" if colon and not self.query else f" {page.title}"
 
     def _write_bar(self, x: int, top: int) -> None:
         """Writes the search line, then every button on a face of its own: its key inverted, its label shaded."""
