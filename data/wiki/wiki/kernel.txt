@@ -1,0 +1,10 @@
+Kernel
+
+The kernel runs your commands, keeps track of processes
+and owns the filesystem. Everything else builds on it.
+
+  [[shell]]        typing commands, history, completion
+  [[filesystem]]   files, folders and permissions
+  [[processes]]    what is running and how to stop it
+
+Back to the [[index]].

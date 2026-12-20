@@ -1,0 +1,9 @@
+Hardware: Power
+
+Part of [[hardware]].
+
+The power supply feeds every part. Each part draws more
+the harder it works, and too little power makes the
+system unstable.
+
+See also: [[cpu]], [[cooling]]

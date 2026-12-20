@@ -1,0 +1,9 @@
+Hardware: Network interfaces
+
+Part of [[hardware]].
+
+An interface is the plug your machine talks through. It
+has an address, a netmask and a speed. iface shows them,
+up and down switch an interface on and off.
+
+See also: [[network-basics]], [[networking]]

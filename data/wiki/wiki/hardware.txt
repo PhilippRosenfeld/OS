@@ -1,0 +1,13 @@
+Hardware
+
+The machine you play on has a CPU, memory, storage, power,
+cooling and network interfaces. Open the overview with sys.
+
+  [[cpu]]                 cores and clock speed
+  [[ram]]                 memory and what fills it
+  [[storage]]             disks and free space
+  [[power]]               supply and consumption
+  [[cooling]]             fans and temperature
+  [[network-interfaces]]  the cables to the outside
+
+Back to the [[index]].

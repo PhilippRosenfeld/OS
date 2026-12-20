@@ -1,0 +1,10 @@
+Quick start
+
+Welcome aboard. Three steps to get going:
+
+  1. Look around with ls and read a file with cat.
+  2. Open the hardware overview with sys.
+  3. Open the connection manager with netman and scan
+     a host to see what it offers.
+
+Next: [[kernel]], [[hardware]] and [[networking]].

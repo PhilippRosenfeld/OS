@@ -1,0 +1,9 @@
+Kernel: Shell
+
+Part of [[kernel]].
+
+The shell reads a line, finds the command and runs it.
+Use the arrow keys for history and Tab to complete a
+name. man shows the manual of a command.
+
+See also: [[filesystem]], [[processes]]

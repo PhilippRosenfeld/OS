@@ -1,0 +1,9 @@
+Networking: Topology
+
+Part of [[networking]].
+
+Two networks are connected: the LAN (192.168.1.0/24)
+where you are, and CORP (172.16.4.0/24). Only the
+gateway connects them. hosts shows which host sits where.
+
+See also: [[routing]], [[network-basics]]

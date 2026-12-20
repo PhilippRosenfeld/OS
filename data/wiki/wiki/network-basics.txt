@@ -1,0 +1,10 @@
+Networking: Basics
+
+Part of [[networking]].
+
+Every host has an address like 192.168.1.23. The netmask
+tells which addresses are in the same network. Anything
+else goes through the gateway. Check yours with iface and
+hosts.
+
+See also: [[topology]], [[routing]]

@@ -1,0 +1,10 @@
+Networking: Routing
+
+Part of [[networking]].
+
+A packet to another network goes to the gateway first.
+route shows where it will go, traceroute shows every hop
+and ping tells if the host answers. A wrong gateway or
+netmask cuts you off.
+
+See also: [[topology]], [[firewall]]

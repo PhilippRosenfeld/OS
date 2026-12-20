@@ -1,0 +1,9 @@
+Hardware: Cooling
+
+Part of [[hardware]].
+
+Fans carry the heat away. The hotter the CPU, the louder
+and faster they run. Without cooling the machine
+throttles and finally shuts down.
+
+See also: [[cpu]], [[power]]

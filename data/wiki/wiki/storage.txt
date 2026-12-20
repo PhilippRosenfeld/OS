@@ -1,0 +1,8 @@
+Hardware: Storage
+
+Part of [[hardware]].
+
+Disks keep your files. A full disk stops you from saving
+anything new.
+
+See also: [[filesystem]], [[ram]]

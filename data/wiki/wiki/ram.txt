@@ -1,0 +1,9 @@
+Hardware: RAM
+
+Part of [[hardware]].
+
+Memory holds the data of running processes. When it runs
+out, the system starts killing programs. free shows how
+much is left.
+
+See also: [[processes]], [[storage]]

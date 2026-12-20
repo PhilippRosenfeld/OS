@@ -1,0 +1,9 @@
+Networking: Remote login
+
+Part of [[networking]].
+
+scan lists what a host offers, connect opens a shell on
+it and get and put copy files in both directions. Some
+hosts ask for a password, others sit behind a firewall.
+
+See also: [[firewall]], [[routing]]

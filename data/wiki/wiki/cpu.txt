@@ -1,0 +1,8 @@
+Hardware: CPU
+
+Part of [[hardware]].
+
+The CPU runs your processes. More cores and a higher
+clock speed mean more work at once; a busy CPU gets hot.
+
+See also: [[processes]], [[cooling]]

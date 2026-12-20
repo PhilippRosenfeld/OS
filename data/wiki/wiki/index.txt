@@ -1,4 +1,25 @@
 Welcome to the wiki
 
-This wiki explains the OS. Start with [[networking]],
-then read about [[firewall]].
+This manual explains the fundamental basics of the operating system. 
+For a quick start, consider [[quick-start]]
+
+
+[[kernel]]
+  [[shell]]
+  [[filesystem]]
+  [[processes]]
+
+[[hardware]]
+  [[cpu]]
+  [[ram]]
+  [[storage]]
+  [[power]]
+  [[cooling]]
+  [[network-interfaces]]
+
+[[networking]]
+  [[network-basics]]
+  [[topology]]
+  [[firewall]]
+  [[routing]]
+  [[remote-login]]

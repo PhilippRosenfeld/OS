@@ -1,0 +1,9 @@
+Kernel: Filesystem
+
+Part of [[kernel]].
+
+Files live in folders, like on any Unix system. Use ls
+to list, cd to change the folder, mkdir and rm to create
+and remove. chmod changes who may read or write a file.
+
+See also: [[shell]], [[processes]]

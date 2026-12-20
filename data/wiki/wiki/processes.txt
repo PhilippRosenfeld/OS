@@ -1,0 +1,9 @@
+Kernel: Processes
+
+Part of [[kernel]].
+
+Every running program is a process with an id. ps lists
+them, top shows how much CPU and memory they use and
+kill ends one.
+
+See also: [[cpu]], [[ram]], [[shell]]
