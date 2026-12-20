@@ -1,6 +1,7 @@
 import moderngl
 import pyglet
 
+from horus.paths import ICONS_DIR
 from horus.shell.clipboard import SystemClipboard
 
 from .font_atlas import FontAtlas
@@ -28,6 +29,7 @@ class DisplayWindow:
             width, height = self._window.width, self._window.height
         else:
             self._window: pyglet.window.Window = pyglet.window.Window(width=width, height=height, caption=title, resizable=True)
+        self._window.set_icon(pyglet.image.load(ICONS_DIR / "horus.png"))
         if cols is None:
             cols = max(1, (width - 2 * margin) // char_width)
         if rows is None:

@@ -18,3 +18,4 @@ HARDWARE_SPEC_PATH = SAVES_DIR / "hardware.json"
 NETWORK_SPEC_PATH = SAVES_DIR / "network.json"
 HOST_SAVES_DIR = SAVES_DIR / "hosts"  # their filesystems with the player's changes
 WIKI_DIR = DATA_DIR / "wiki"
+ICONS_DIR = ASSETS_DIR / "icons"
