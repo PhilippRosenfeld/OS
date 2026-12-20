@@ -414,14 +414,42 @@ def scan(ctx, argv):
 
     run_timed(ctx, ports(), finish=finish)
 
+def reach_service(ctx, target, port, prog):
+    """Everything between this machine and a tcp service: netd, the name, a
+    route, the host answering, both firewalls, the port. Returns (host entry,
+    its IP address, our address towards it, the service) -- or None after
+    saying what is wrong (a filtered port only once the connection timed out)."""
+    if ctx.netd is None or not ctx.netd.is_running():
+        ctx.write_line("Error: netd is not running.")
+        return None
+    ip_address = _resolve_target(ctx, target, prog=prog)
+    if ip_address is None:
+        return None
+    path = _path(ctx, ip_address, prog=prog)
+    if path is None:
+        return None
+    if path.latency_ms is None:
+        ctx.write_line(f"{prog}: host '{target}' does not respond")
+        return None
+
+    entry = ctx.host_table.get_host_by_ip(ip_address)
+    source_ip = _source_ip(ctx, path, ip_address)
+    state = {"allow": None, "deny": "filtered", "reject": "closed"}[_outbound(ctx, "tcp", port, ip_address)]
+    if state is None:  # our own firewall let it out -- now it is up to the host
+        state = entry.port_state("tcp", port, source_ip) if entry is not None else "closed"
+    if state == "filtered":
+        message = f"{prog}: connection to '{target}' port {port} timed out"
+        run_timed(ctx, [(CONNECT_TIMEOUT_S, lambda: ctx.write_line(message))])
+        return None
+    if state == "closed":
+        ctx.write_line(f"{prog}: port {port} on '{target}' is closed")
+        return None
+    return entry, ip_address, source_ip, next(s for s in entry.services if s.protocol == "tcp" and s.port == port)
+
 @command("connect", help_text="Open a remote shell on a host", target=netman_commands)
 def connect(ctx, argv):
     if len(argv) not in (1, 2):
         ctx.write_line("Usage: connect [user@]<host> [port]")
-        return
-
-    if ctx.netd is None or not ctx.netd.is_running():
-        ctx.write_line("Error: netd is not running.")
         return
 
     user, _, host = argv[0].rpartition("@")
@@ -434,32 +462,10 @@ def connect(ctx, argv):
         ctx.write_line(f"Invalid port: {port}")
         return
 
-    ip_address = _resolve_target(ctx, host, prog="connect")
-    if ip_address is None:
+    reached = reach_service(ctx, host, port, prog="connect")
+    if reached is None:
         return
-    
-    path = _path(ctx, ip_address, prog="connect")
-    if path is None:
-        return
-    
-    if path.latency_ms is None:
-        ctx.write_line(f"connect: host '{host}' does not respond")
-        return
-    
-    entry = ctx.host_table.get_host_by_ip(ip_address)
-    source_ip = _source_ip(ctx, path, ip_address)
-
-    state = {"allow": None, "deny": "filtered", "reject": "closed"}[_outbound(ctx, "tcp", port, ip_address)]
-    if state is None:  # our own firewall let it out -- now it is up to the host
-        state = entry.port_state("tcp", port, source_ip) if entry is not None else "closed"
-    if state == "filtered":
-        message = f"connect: connection to '{host}' port {port} timed out"
-        run_timed(ctx, [(CONNECT_TIMEOUT_S, lambda: ctx.write_line(message))])
-        return
-    if state == "closed":
-        ctx.write_line(f"connect: port {port} on '{host}' is closed")
-        return
-    service = next(s for s in entry.services if s.protocol == "tcp" and s.port == port)
+    entry, ip_address, source_ip, service = reached
     if service.name != "ssh":
         ctx.write_line(f"connect: port {port} on '{host}' is {service.name}, not ssh")
         return
