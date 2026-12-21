@@ -1,0 +1,39 @@
+Networking: Troubleshooting
+
+Part of [[networking]].
+
+Read the message, then follow the line.
+
+netd is not running
+  Start it: start netd. Names and routes need it.
+
+Network unreachable: No route to ...
+  No interface network holds the address and there is no
+  gateway. Check route, status, set-gw, set-mask, up.
+
+DNS server ... is not reachable
+  set-dns points at the wrong place. Try the address
+  instead of the name; see [[dns]].
+
+unknown host
+  The DNS server has no such name. hosts lists the ones
+  you know, nslookup asks the server.
+
+host ... does not respond
+  The host is off, or something on the way drops the
+  packets. traceroute shows how far they get.
+
+connection ... timed out
+  A firewall drops it: yours (fw list) or the host's.
+
+port ... is closed
+  The host has no service there. scan lists the ports.
+
+permission denied for user@host
+  Wrong user or wrong password; the answer is the same
+  for both.
+
+fw: permission denied
+  Changing the firewall takes admin rights: su.
+
+See also: [[firewall]], [[routing]], [[dns]]

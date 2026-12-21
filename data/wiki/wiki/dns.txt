@@ -1,0 +1,26 @@
+Networking: DNS
+
+Part of [[networking]].
+
+A name is only a label; the network works with addresses.
+The DNS server turns one into the other, and your machine
+asks the one you set with set-dns.
+
+  nslookup wiki          the address of a name
+  nslookup 192.168.1.100 the name of an address
+  set-dns <host or ip>   change the server
+
+nslookup also tells which server answered. An address
+always works as it is: ping 192.168.1.100 needs no DNS,
+ping wiki does.
+
+Names fail in three ways:
+  unknown host           the server does not know the name
+  DNS server ... is not reachable
+                         wrong server, or no route to it
+  netd is not running    no names without netd
+
+When a name fails but the address works, DNS is the
+problem and the network is fine.
+
+See also: [[troubleshooting]], [[configuring-interfaces]]

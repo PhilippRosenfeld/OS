@@ -1,0 +1,24 @@
+Networking: Configuring interfaces
+
+Part of [[networking]].
+
+Look first, then change:
+  status                     every interface, UP or DOWN
+  iface eth0                 address, speed, ports of one
+
+Change what is wrong:
+  up eth0 / down eth0        switch it on or off
+  set-ip eth0 192.168.1.50   its address
+  set-mask eth0 24           its netmask, as a prefix length
+  set-gw 192.168.1.1         where the rest of the world is
+  speed eth0 100 100         download and upload in Mbps
+
+The gateway has to lie in a network of one of your
+interfaces, or set-gw refuses it. Change the address or
+the netmask and the gateway can fall out of your network:
+set-mask warns you then, and everything outside is out of
+reach until the two fit again.
+
+netd has to run for any of this. The changes are saved.
+
+See also: [[network-basics]], [[routing]], [[network-interfaces]]
