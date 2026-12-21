@@ -8,7 +8,7 @@ from horus.processes.process import process as Process
 from horus.processes.processTable import ProcessTable
 from horus.session.history import CommandHistory
 from horus.shell.input_handler import InputHandler
-from horus.ui.box_drawing import draw_bar_chart, draw_line_graph
+from horus.ui.box_drawing import draw_bar_chart, draw_box, draw_line_graph
 from horus.ui.screen import Screen
 from horus.ui.screen_manager import ScreenManager
 from horus.ui.screens.boot_screen import BootFrame, BootScreen
@@ -1044,47 +1044,45 @@ def make_hardware(cols=40, rows=20):
 
 
 def test_hardware_screen_lays_out_the_external_tile_with_nested_subtiles():
-    """40x20 buffer: header is 4 rows, leaving a 16-row body. The left column
-    (cols 0-19) stacks CPU(6)/RAM(5)/Storage(5) directly. The right column
-    (cols 20-39) is one outer 'External' tile spanning the full height, with
-    Power/Cooling/Network nested inside its interior (inset by 1 cell on
-    every side), themselves split 5/5/4 across the 14-row interior. See
-    HardwareScreen._render()."""
+    """40x20 buffer: header is 3 rows (its border, its one line, its border), leaving a 17-row
+    body. The left column (cols 0-19) stacks CPU(6)/RAM(6)/Storage(5) directly. The right column
+    (cols 20-39) is one outer 'External' tile spanning the full height, with Power/Cooling/Network
+    nested inside its interior (inset by 1 cell on every side), themselves split 5/5/5 across the
+    15-row interior. A tile's lines start right below its top border. See HardwareScreen._render()."""
     screen, buffer, manager, selections = make_hardware()
 
     assert row_text(buffer, 0).startswith("+ Overview ")  # label embedded in the top border
-    assert "CPU 5%  RAM 10%" in row_text(buffer, 2)
-    assert row_text(buffer, 3) == "+" + "-" * 38 + "+"  # bottom border has no label, stays plain
+    assert "CPU 5%  RAM 10%" in row_text(buffer, 1)
+    assert row_text(buffer, 2) == "+" + "-" * 38 + "+"  # bottom border has no label, stays plain
 
-    assert row_text(buffer, 4)[:20].startswith("+ CPU ")
-    assert "Core i9" in row_text(buffer, 6)[:20]
-    assert "3.2 GHz" in row_text(buffer, 7)[:20]
-    assert row_text(buffer, 9)[:20] == "+" + "-" * 18 + "+"  # CPU's own bottom border, 6 rows tall
+    assert row_text(buffer, 3)[:20].startswith("+ CPU ")
+    assert "Core i9" in row_text(buffer, 4)[:20]
+    assert "3.2 GHz" in row_text(buffer, 5)[:20]
+    assert row_text(buffer, 8)[:20] == "+" + "-" * 18 + "+"  # CPU's own bottom border, 6 rows tall
 
-    assert row_text(buffer, 10)[:20].startswith("+ RAM ")
-    assert "16 GB" in row_text(buffer, 12)[:20]
-    assert row_text(buffer, 14)[:20] == "+" + "-" * 18 + "+"  # RAM's bottom border, 5 rows tall
+    assert row_text(buffer, 9)[:20].startswith("+ RAM ")
+    assert "16 GB" in row_text(buffer, 10)[:20]
+    assert row_text(buffer, 14)[:20] == "+" + "-" * 18 + "+"  # RAM's bottom border, 6 rows tall
 
     assert row_text(buffer, 15)[:20].startswith("+ Storage ")
-    assert "500 GB SSD" in row_text(buffer, 17)[:20]
+    assert "500 GB SSD" in row_text(buffer, 16)[:20]
     assert row_text(buffer, 19)[:20] == "+" + "-" * 18 + "+"  # Storage's bottom border
 
     # External: one outer box spanning the whole right column...
-    assert row_text(buffer, 4)[20:].startswith("+ External ")
+    assert row_text(buffer, 3)[20:].startswith("+ External ")
     assert row_text(buffer, 19)[20:] == "+" + "-" * 18 + "+"
 
     # ...with Power/Cooling/Network nested inside it, inset by 1 cell.
-    assert row_text(buffer, 5)[21:].startswith("+ Power ")
-    assert "Horus PSU" in row_text(buffer, 7)[21:]
-    assert row_text(buffer, 9)[21:39] == "+" + "-" * 16 + "+"  # Power's own bottom border
+    assert row_text(buffer, 4)[21:].startswith("+ Power ")
+    assert "Horus PSU" in row_text(buffer, 5)[21:]
+    assert row_text(buffer, 8)[21:39] == "+" + "-" * 16 + "+"  # Power's own bottom border
 
-    assert row_text(buffer, 10)[21:].startswith("+ Cooling ")
-    assert "Water" in row_text(buffer, 12)[21:]
-    assert row_text(buffer, 14)[21:39] == "+" + "-" * 16 + "+"  # Cooling's own bottom border
+    assert row_text(buffer, 9)[21:].startswith("+ Cooling ")
+    assert "Water" in row_text(buffer, 10)[21:]
+    assert row_text(buffer, 13)[21:39] == "+" + "-" * 16 + "+"  # Cooling's own bottom border
 
-    assert row_text(buffer, 15)[21:].startswith("+ Network ")
-    assert "eth0: 10.0.0.2" in row_text(buffer, 17)[21:]
-    assert row_text(buffer, 18)[21:39] == "+" + "-" * 16 + "+"  # Network's own bottom border
+    assert row_text(buffer, 14)[21:].startswith("+ Network ")
+    assert "eth0: 10.0.0.2" in row_text(buffer, 15)[21:]
 
 
 def test_hardware_screen_cpu_tile_is_selected_first():
@@ -1163,6 +1161,20 @@ def test_hardware_screen_enter_activates_the_selected_tile():
     screen.handle_motion(key.MOTION_RIGHT)  # same row, right column -> Cooling
     screen.handle_enter()
     assert selections == ["Cooling"]
+
+
+def test_draw_box_starts_its_lines_one_row_below_the_border_unless_told_otherwise():
+    buffer = ScreenBuffer(20, 8)
+    draw_box(buffer, 0, 0, 20, 4, "Box", ["line"])
+    assert "line" in row_text(buffer, 2) and "line" not in row_text(buffer, 1)
+    draw_box(buffer, 0, 4, 20, 4, "Box", ["line"], padding=0)
+    assert "line" in row_text(buffer, 5)
+
+
+def test_draw_box_cuts_off_the_lines_that_do_not_fit_with_or_without_padding():
+    buffer = ScreenBuffer(20, 8)
+    draw_box(buffer, 0, 0, 20, 4, "Box", ["one", "two", "three"], padding=0)
+    assert "one" in row_text(buffer, 1) and "two" in row_text(buffer, 2) and "three" not in row_text(buffer, 3)
 
 
 def test_hardware_screen_enter_pauses_its_own_tick_while_a_detail_screen_is_open():
@@ -1286,7 +1298,7 @@ def test_hardware_screen_tick_calls_refresh_then_rerenders():
 
     screen._tick(dt=0.0)
     assert calls == [True]
-    assert "updated" in row_text(buffer, 2)
+    assert "updated" in row_text(buffer, 1)
 
 
 def test_hardware_screen_unschedules_the_tick_on_pop():

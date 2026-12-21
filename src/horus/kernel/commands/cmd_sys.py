@@ -641,11 +641,8 @@ def _build_hardware_screen(ctx) -> tuple[HardwareScreen, dict[str, HardwareTile]
         cooling_system = hardware.motherboard.cooling_system
         cooling.lines = [
             cooling_system.name + ("" if _daemon_running(ctx, THERMAL_DAEMON) else ", thermald stopped"),
-            f"{cooling_system.coolant_type.value}: {cooling_system.coolant_amount}%",
+            f"Cooling power: {cooling_system.calculate_cooling_power():.0f} W",
             f"Temp: {hardware.temperature_celsius:.1f}/{hardware.critical_temperature:.1f} C",
-            f"Cooling power: {cooling_system.calculate_cooling_power():.0f}",
-            f"Draw: {cooling_system.calc_current_power_usage():.0f}/{cooling_system.power_usage_watts_max} W",
-            
         ]
 
         netd_stopped = ctx.netd is not None and not ctx.netd.is_running()

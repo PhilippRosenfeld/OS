@@ -2,11 +2,11 @@ from horus.display.screen_buffer import ScreenBuffer
 
 
 def draw_box(buffer: ScreenBuffer, x: int, y: int, width: int, height: int, label: str,
-             lines: list[str] = (), selected: bool = False) -> None:
+             lines: list[str] = (), selected: bool = False, padding: int = 1) -> None:
     """Draws a bordered box from (x, y) spanning width x height, with `label`
-    embedded in the top border and `lines` inside. Shared by HardwareScreen
-    (small tiles) and DetailScreen (one box filling the screen) so
-    the two don't drift apart.
+    embedded in the top border and `lines` inside, `padding` blank rows below
+    the top border. Shared by HardwareScreen (small tiles) and DetailScreen
+    (one box filling the screen) so the two don't drift apart.
 
     Every written string is clipped to the box's own width first --
     ScreenBuffer.write_string wraps at the *buffer's* width when a string
@@ -30,7 +30,7 @@ def draw_box(buffer: ScreenBuffer, x: int, y: int, width: int, height: int, labe
 
     interior_width = max(0, width - 4)
     for i, line in enumerate(lines):
-        row = y + 2 + i
+        row = y + 1 + padding + i
         if row >= y + height - 1:
             break
         buffer.write_string(x + 2, row, line[:interior_width])

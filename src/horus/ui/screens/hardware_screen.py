@@ -111,7 +111,7 @@ class HardwareScreen(Screen):
         self._buffer.clear()
         cols, rows = self._buffer.cols, self._buffer.rows
 
-        header_height = min(rows, len(self._overview.lines) + 3)
+        header_height = min(rows, len(self._overview.lines) + 2)  # the borders around its lines
         body_height = max(0, rows - header_height)
         col_width = cols // 2
         external_width = cols - col_width
@@ -143,7 +143,7 @@ class HardwareScreen(Screen):
             row_y += tile_height
 
     def _draw_tile(self, x: int, y: int, width: int, height: int, tile: HardwareTile, selected: bool) -> None:
-        draw_box(self._buffer, x, y, width, height, tile.label, tile.lines, selected)
+        draw_box(self._buffer, x, y, width, height, tile.label, tile.lines, selected, padding=0)
 
     def handle_text(self, text: str) -> None:
         pass

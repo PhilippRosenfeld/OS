@@ -1771,14 +1771,39 @@ def test_sys_enter_on_power_opens_its_detail_screen():
 
 
 def test_sys_cooling_tile_shows_the_current_temperature_without_entering_the_detail_screen():
-    """Only ~3 content rows actually fit in this tile -- name, coolant, and
-    the live current/critical temperature are what's worth that limited
-    space; cooling power/draw are still one Enter away in the detail
-    screen."""
+    """Only a few content rows fit in this tile -- name, cooling power and the
+    live current/critical temperature are what's worth that limited space."""
     ctx, buffer, screens, table, hardware = make_sys_context()
     sys_command(ctx, [])
     full = "".join("".join(buffer.get_cell(c, r).char for c in range(buffer.cols)) for r in range(buffer.rows))
     assert f"Temp: {hardware.temperature_celsius:.1f}/{hardware.critical_temperature:.1f} C" in full
+
+
+def test_sys_cooling_tile_shows_the_cooling_power_instead_of_the_coolant():
+    ctx, buffer, screens, table, hardware = make_sys_context(cols=80, rows=24)
+    sys_command(ctx, [])
+    cooling_system = hardware.motherboard.cooling_system
+    hardware.temperature_celsius = hardware.critical_temperature
+    cooling_system.update_temperature(hardware.critical_temperature)  # as the tick does
+    screens.active._tick(dt=0.0)
+    power = cooling_system.calculate_cooling_power()
+    full = "".join(screen_rows(buffer))
+    assert power > 0 and f"Cooling power: {power:.0f} W" in full
+    assert f"{cooling_system.coolant_type.value}: " not in full
+
+
+def test_sys_cooling_tile_leaves_out_the_draw():
+    ctx, buffer, screens, table, hardware = make_sys_context(cols=80, rows=24)
+    sys_command(ctx, [])
+    assert "Draw" not in "".join(screen_rows(buffer))
+
+
+def test_sys_overview_tiles_start_their_text_right_below_the_title():
+    ctx, buffer, screens, table, hardware = make_sys_context(cols=80, rows=24)
+    sys_command(ctx, [])
+    rows = screen_rows(buffer)
+    top = next(r for r, row in enumerate(rows) if row.startswith("+ CPU "))
+    assert hardware.cpu_name in rows[top + 1]
 
 
 def test_sys_enter_on_cooling_opens_its_detail_screen():
