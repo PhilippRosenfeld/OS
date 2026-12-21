@@ -46,6 +46,16 @@ class UsageBar:
 _USAGE_ICON_COLS = 9  # 8 cols for the sprite + a 1-col gap before the text
 _USAGE_ICON_ROWS = 3
 
+# How the usage panel lays its entries out, roomiest first: (blank rows below
+# the top border, blank rows between entries, icons, detail lines). The first
+# one in which every entry fits is used -- the last one when none does.
+_USAGE_LAYOUTS = (
+    (1, 1, True, True),
+    (0, 0, True, True),
+    (0, 0, False, False),
+)
+
+
 class DetailScreen(Screen):
     """Generic full-panel detail view: one bordered box spanning the whole
     buffer, with a title and a list of lines. Escape pops back. Used both
@@ -328,21 +338,26 @@ class DetailScreen(Screen):
         UsageBar: its sprite anchored at the entry's top-left, and to the
         right of it the label + used/total on the first row, a fill bar on
         the second and its `details` below that -- followed by a blank
-        spacer row. Entries that no longer fit above the bottom border are
-        skipped entirely rather than drawn half-way."""
+        spacer row. When that is too much for the box the entries get
+        tighter (see _USAGE_LAYOUTS) so all of them show. Entries that no
+        longer fit above the bottom border are skipped entirely rather than
+        drawn half-way."""
         draw_box(self._buffer, x, y, width, height, self._usage_title)
         if not self._usage:
             self._buffer.write_string(x + 2, y + 2, self._usage_empty[:max(0, width - 4)])
             return
-        row = y + 2
+        padding, spacer, icons, details = self._usage_layout(height - 2)
+        row = y + 1 + padding
         for entry in self._usage:
+            shown_details = entry.details if details else ()
+            has_icon = icons and entry.sprite is not None
             # room for the icon only where there is one -- otherwise the bar gets the full width
-            text_x = x + 2 + (_USAGE_ICON_COLS if entry.sprite is not None else 0)
+            text_x = x + 2 + (_USAGE_ICON_COLS if has_icon else 0)
             text_width = max(0, (x + width - 2) - text_x)
-            entry_rows = max(_USAGE_ICON_ROWS, 2 + len(entry.details)) if entry.sprite is not None                 else 2 + len(entry.details)
+            entry_rows = self._usage_entry_rows(entry, icons, details)
             if row + entry_rows > y + height - 1:
                 break
-            if entry.sprite is not None:
+            if has_icon:
                 self._buffer.place_sprite(x + 2, row, entry.sprite)
             frac = min(1.0, max(0.0, entry.used / entry.total)) if entry.total > 0 else 0.0
             info = f"{entry.label}  {entry.used:.0f}/{entry.total:.0f} {entry.unit} ({frac * 100:.1f}%)"
@@ -351,9 +366,25 @@ class DetailScreen(Screen):
                 bar_width = text_width - 2  # minus the surrounding [ ]
                 filled = round(frac * bar_width)
                 self._buffer.write_string(text_x, row + 1, f"[{'#' * filled}{'.' * (bar_width - filled)}]")
-            for i, detail in enumerate(entry.details):
+            for i, detail in enumerate(shown_details):
                 self._buffer.write_string(text_x, row + 2 + i, detail[:text_width])
-            row += entry_rows + 1
+            row += entry_rows + spacer
+
+    @staticmethod
+    def _usage_entry_rows(entry: UsageBar, icons: bool, details: bool) -> int:
+        rows = 2 + (len(entry.details) if details else 0)
+        return max(_USAGE_ICON_ROWS, rows) if icons and entry.sprite is not None else rows
+
+    def _usage_layout(self, interior: int) -> tuple[int, int, bool, bool]:
+        """The roomiest of _USAGE_LAYOUTS in which every entry fits into
+        `interior` rows -- the tightest if none does."""
+        for layout in _USAGE_LAYOUTS:
+            padding, spacer, icons, details = layout
+            needed = padding + sum(self._usage_entry_rows(entry, icons, details) for entry in self._usage) \
+                + spacer * (len(self._usage) - 1)
+            if needed <= interior:
+                return layout
+        return _USAGE_LAYOUTS[-1]
 
     def _render_options(self, x: int, y: int, width: int, height: int) -> None:
         """Draws the border itself via draw_box, then writes each option's

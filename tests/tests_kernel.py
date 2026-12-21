@@ -1720,6 +1720,23 @@ def test_sys_storage_shows_read_write_throughput_and_draw_under_each_bar():
     assert f"Draw: {drive.calc_current_power_usage()}/{drive.power_usage_watts} W" in details
 
 
+def test_sys_storage_shows_every_drive_where_the_roomy_layout_would_cut_one_off():
+    ctx, buffer, screens, table, hardware = make_sys_context(cols=60, rows=16)
+    sys_command(ctx, ["-s"])
+    full = "".join(screen_rows(buffer))
+    assert all(drive.name in full for drive in hardware.installed_storage())  # incl. the last one, M.2
+    assert sum("[" in row for row in screen_rows(buffer)) == len(hardware.installed_storage())
+    assert not buffer.sprites and "Read:" not in full  # no icons and no details -- there is no room for them
+
+
+def test_sys_storage_keeps_the_icons_and_details_while_every_drive_fits_with_them():
+    ctx, buffer, screens, table, hardware = make_sys_context(cols=80, rows=24)
+    sys_command(ctx, ["-s"])
+    rows = screen_rows(buffer)
+    assert sum("Read:" in row for row in rows) == len(hardware.installed_storage())
+    assert len(buffer.sprites) == len(hardware.installed_storage())  # one icon per drive
+
+
 def test_sys_storage_overview_takes_a_third_of_the_width():
     ctx, buffer, screens, table, hardware = make_sys_context(cols=90, rows=40)
     sys_command(ctx, ["-s"])
