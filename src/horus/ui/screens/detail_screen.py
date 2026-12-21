@@ -46,7 +46,6 @@ class UsageBar:
 _USAGE_ICON_COLS = 9  # 8 cols for the sprite + a 1-col gap before the text
 _USAGE_ICON_ROWS = 3
 
-
 class DetailScreen(Screen):
     """Generic full-panel detail view: one bordered box spanning the whole
     buffer, with a title and a list of lines. Escape pops back. Used both
@@ -91,6 +90,11 @@ class DetailScreen(Screen):
     in the same place regardless of how many regular `lines` came before
     it, rather than just another line that scrolls along with the rest.
 
+    `gauge_fn`, if given (and only together with status_fn), returns one
+    short text -- a value worth a second look, e.g. the cooling power -- shown
+    in a box of its own, titled `gauge_title`, that sits right on top of the
+    status bar's rule.
+
     `breakdown_fn`, if given, switches to a different three-region layout
     instead of the one above: `lines` top left, the history graph top right
     (both half-height instead of full), and a `breakdown_title`-labeled box
@@ -124,6 +128,7 @@ class DetailScreen(Screen):
                  history_markers_fn: Callable[[], list[float]] | None = None,
                  options: list[SettingOption] | None = None,
                  status_fn: Callable[[], StatusBarInfo] | None = None,
+                 gauge_fn: Callable[[], str] | None = None, gauge_title: str = "",
                  breakdown_fn: Callable[[], list[str]] | None = None, breakdown_title: str = "Breakdown",
                  breakdown_chart_fn: Callable[[], list[tuple[str, float]]] | None = None,
                  usage_fn: Callable[[], list[UsageBar]] | None = None, usage_title: str = "Usage",
@@ -147,6 +152,9 @@ class DetailScreen(Screen):
         self._status_fn = status_fn
         self._status = status_fn() if status_fn is not None else None
         self._status_blink_on = True  # only relevant while self._status.blink is True -- see _render_status_bar
+        self._gauge_fn = gauge_fn
+        self._gauge_title = gauge_title
+        self._gauge = gauge_fn() if gauge_fn is not None else ""
         self._breakdown_fn = breakdown_fn
         self._breakdown_title = breakdown_title
         self._breakdown = breakdown_fn() if breakdown_fn is not None else []
@@ -165,7 +173,7 @@ class DetailScreen(Screen):
     def _is_live(self) -> bool:
         """Whether anything shown here needs the periodic _tick at all."""
         return any(fn is not None for fn in (
-            self._refresh, self._history_fn, self._history_markers_fn, self._status_fn,
+            self._refresh, self._history_fn, self._history_markers_fn, self._status_fn, self._gauge_fn,
             self._breakdown_fn, self._breakdown_chart_fn, self._usage_fn, self._devices_fn))
 
     def on_push(self) -> None:
@@ -200,6 +208,8 @@ class DetailScreen(Screen):
         if self._status_fn is not None:
             self._status = self._status_fn()
             self._status_blink_on = not self._status_blink_on
+        if self._gauge_fn is not None:
+            self._gauge = self._gauge_fn()
         if self._breakdown_fn is not None:
             self._breakdown = self._breakdown_fn()
         if self._breakdown_chart_fn is not None:
@@ -274,6 +284,19 @@ class DetailScreen(Screen):
             self._buffer.write_string(x + 2, status_row, text, fg=self._buffer.default_bg, bg=self._buffer.default_fg)
         else:
             self._buffer.write_string(x + 2, status_row, text)
+        self._render_gauge(x, y, width, height)
+
+    def _render_gauge(self, x: int, y: int, width: int, height: int) -> None:
+        """A box of three rows on top of the status bar's rule -- its bottom border is that rule --
+        with the gauge's text centered in it. Left out where it would not leave a line for the
+        box's own title above the content."""
+        if self._gauge_fn is None or height < 8:
+            return
+        top = y + height - 5
+        draw_box(self._buffer, x, top, width, 3, self._gauge_title)
+        interior_width = max(0, width - 4)
+        self._buffer.write_string(x + 1, top + 1, " " * (width - 2))
+        self._buffer.write_string(x + 2, top + 1, self._gauge[:interior_width].center(interior_width))
 
     def _render_breakdown(self, x: int, y: int, width: int, height: int) -> None:
         """Draws the breakdown box's border via draw_box, then writes

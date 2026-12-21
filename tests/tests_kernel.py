@@ -1788,7 +1788,7 @@ def test_sys_enter_on_cooling_opens_its_detail_screen():
     screens.active.handle_enter()
     full = "".join("".join(buffer.get_cell(c, r).char for c in range(buffer.cols)) for r in range(buffer.rows))
     assert hardware.motherboard.cooling_system.name in full
-    assert "System temperature:" in full
+    assert "System temp.:" in full
 
 
 def test_sys_enter_on_network_opens_its_detail_screen():
@@ -1999,6 +1999,38 @@ def test_sys_cooling_maximum_cooling_factor_stops_at_its_ceiling():
     assert "150 C" in "".join(screen_rows(buffer))
     detail_screen.handle_motion(pyglet.window.key.MOTION_LEFT)  # and it can still go down
     assert cooling_system.max_cooling_temperature_celsius == 145.0
+
+
+def test_sys_cooling_detail_lines_fit_the_left_box_at_the_sys_screens_size():
+    """60 x 16 cells, what the sys screens get on a 1080p display: the left box leaves 26 columns
+    for text, and every line that is longer is cut off."""
+    buffer, detail_screen, hardware = open_cooling(cols=60, rows=16)
+    assert all(len(line) <= 26 for line in detail_screen._lines)
+    text = "\n".join(screen_rows(buffer))
+    maximum = f"Maximum temp.: {hardware.critical_temperature:.1f} C"
+    assert maximum in text and "System temp.:" in text
+
+
+def test_sys_cooling_power_has_a_box_of_its_own_above_the_status():
+    buffer, detail_screen, hardware = open_cooling()
+    rows = screen_rows(buffer)
+    title = next(r for r, row in enumerate(rows) if "Cooling power" in row)
+    status = next(r for r, row in enumerate(rows) if "Status: OK" in row)
+    assert " W" in rows[title + 1][:40] and rows[title + 2].startswith("+---") and status == title + 3
+    assert not any("Cooling power:" in row for row in rows)  # no longer a line of the text
+
+    hardware.temperature_celsius = hardware.critical_temperature
+    hardware.motherboard.cooling_system.update_temperature(hardware.critical_temperature)  # as the tick does
+    detail_screen._tick(dt=0.0)
+    power = hardware.motherboard.cooling_system.calculate_cooling_power()
+    assert power > 0 and f"{power:.1f} W" in "\n".join(screen_rows(buffer))
+
+
+def test_sys_cooling_detail_lines_keep_a_rule_between_the_coolant_and_the_draw():
+    buffer, detail_screen, hardware = open_cooling()
+    lines = detail_screen._lines
+    coolant = next(i for i, line in enumerate(lines) if line.startswith("Coolant:"))
+    assert lines[coolant + 1] == "---" and lines[coolant + 2].startswith("Current draw")
 
 
 def test_sys_enter_on_other_tiles_does_not_open_a_history_graph():

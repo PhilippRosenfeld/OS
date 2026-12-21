@@ -1602,6 +1602,47 @@ def test_detail_screen_status_bar_sits_right_above_the_bottom_border():
     assert "Status: OK" in row_text(buffer, 8)
 
 
+def test_detail_screen_gauge_is_a_titled_box_on_top_of_the_status_bars_rule():
+    buffer = ScreenBuffer(40, 14)
+    manager = ScreenManager()
+    screen = DetailScreen(buffer, "Cooling", ["line"], manager, status_fn=lambda: StatusBarInfo("Status: OK"),
+                          gauge_fn=lambda: "12.5 W", gauge_title="Power")
+    manager.push(screen)
+    assert row_text(buffer, 9).startswith("+ Power ")      # the box's top border carries its title
+    assert "12.5 W" in row_text(buffer, 10) and row_text(buffer, 10).startswith("|")
+    assert row_text(buffer, 11).startswith("+---")         # its bottom border is the status bar's rule
+    assert "Status: OK" in row_text(buffer, 12)
+
+
+def test_detail_screen_gauge_follows_its_function_on_every_tick():
+    buffer = ScreenBuffer(40, 14)
+    manager = ScreenManager()
+    value = {"text": "1 W"}
+    screen = DetailScreen(buffer, "Cooling", ["line"], manager, status_fn=lambda: StatusBarInfo("OK"),
+                          gauge_fn=lambda: value["text"], gauge_title="Power")
+    with patch("pyglet.clock.schedule_interval"):
+        manager.push(screen)
+    value["text"] = "2 W"
+    screen._tick(dt=0.0)
+    assert "2 W" in row_text(buffer, 10) and "1 W" not in row_text(buffer, 10)
+
+
+def test_detail_screen_gauge_hides_the_text_lines_it_covers_and_is_left_out_where_it_does_not_fit():
+    buffer = ScreenBuffer(40, 14)
+    manager = ScreenManager()
+    lines = [f"text line {n}" for n in range(12)]
+    screen = DetailScreen(buffer, "Cooling", lines, manager, status_fn=lambda: StatusBarInfo("OK"),
+                          gauge_fn=lambda: "12.5 W", gauge_title="Power")
+    manager.push(screen)
+    assert "text line" not in row_text(buffer, 10)  # the gauge's text row is clear of the lines it covers
+
+    small = ScreenBuffer(40, 7)
+    screen = DetailScreen(small, "Cooling", ["line"], ScreenManager(), status_fn=lambda: StatusBarInfo("OK"),
+                          gauge_fn=lambda: "12.5 W", gauge_title="Power")
+    screen.on_push()
+    assert "12.5 W" not in "".join(row_text(small, r) for r in range(7))
+
+
 def test_detail_screen_status_bar_text_is_centered():
     buffer = ScreenBuffer(40, 10)
     manager = ScreenManager()

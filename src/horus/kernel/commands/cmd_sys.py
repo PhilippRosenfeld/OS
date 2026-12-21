@@ -377,6 +377,10 @@ def _cooling_status(hardware, thermald_running: bool = True) -> StatusBarInfo:
 
 
 def _cooling_detail_lines(hardware, thermald_running: bool = True) -> list[str]:
+    """Short lines -- the left box is only half the screen wide, and what a
+    line says too long is cut off. The warning temperature and the maximum
+    cooling factor are not repeated here: the options box beside it shows
+    them live. The cooling power has a box of its own (see _cooling_power_box)."""
     cooling_system = hardware.motherboard.cooling_system
     lines = [
         _daemon_line(THERMAL_DAEMON, thermald_running, " (unregulated)"),
@@ -386,15 +390,16 @@ def _cooling_detail_lines(hardware, thermald_running: bool = True) -> list[str]:
         f"Coolant: {cooling_system.coolant_type.value} ({cooling_system.coolant_amount}%)",
         "---",
         f"Current draw: {cooling_system.calc_current_power_usage():.0f}/{cooling_system.power_usage_watts_max} W",
-        "---",
-        f"Environment temperature: {cooling_system.env_temperature_celsius:.1f} C",
-        f"Warning/Maximum temperature: {hardware.warning_temperature:.1f} / {hardware.critical_temperature:.1f} C",
-        f"Maximum cooling factor at: {cooling_system.max_cooling_temperature_celsius:.1f} C",
-        "---",
-        f"System temperature: {hardware.temperature_celsius:.1f} C",
-        f"Cooling power: {cooling_system.calculate_cooling_power():.1f} ",
+        f"System temp.: {hardware.temperature_celsius:.1f} C",
+        f"Maximum temp.: {hardware.critical_temperature:.1f} C",
+        f"Environment: {cooling_system.env_temperature_celsius:.1f} C",
     ]
     return lines
+
+
+def _cooling_power_box(hardware) -> str:
+    """What the cooling delivers right now, for the box above the status bar."""
+    return f"{hardware.motherboard.cooling_system.calculate_cooling_power():.1f} W"
 
 
 def _cooling_options(hardware) -> list[SettingOption]:
@@ -519,6 +524,7 @@ def _push_network_screen(ctx, hardware) -> None:
 def _push_detail_screen(ctx, title: str, lines_fn, history_fn=None, history_title: str = "History",
                          history_y_label: str = "Value", history_unit: str = "", history_markers_fn=None,
                          options: list[SettingOption] | None = None, status_fn=None,
+                         gauge_fn=None, gauge_title: str = "",
                          breakdown_fn=None, breakdown_title: str = "Breakdown", breakdown_chart_fn=None,
                          usage_fn=None, usage_title: str = "Usage",
                          devices_fn=None, devices_title: str = "Devices") -> None:
@@ -529,7 +535,8 @@ def _push_detail_screen(ctx, title: str, lines_fn, history_fn=None, history_titl
     graph (see DetailScreen) instead of a second text panel. `options`, if
     given, fills the graph's otherwise-empty top-right box with live-tunable
     settings (see DetailScreen). `status_fn`, if given, is pinned to its own
-    bar at the bottom of the left panel instead of scrolling with `lines`.
+    bar at the bottom of the left panel instead of scrolling with `lines`;
+    `gauge_fn` puts one value in a box of its own right above it.
     `breakdown_fn`, if given, switches to the full-width-bottom layout
     instead (see DetailScreen) -- not meant to be combined with options/
     status_fn, no panel needs both yet. `breakdown_chart_fn`, if given
@@ -541,6 +548,7 @@ def _push_detail_screen(ctx, title: str, lines_fn, history_fn=None, history_titl
                                    history_y_label=history_y_label, history_unit=history_unit,
                                    history_markers_fn=history_markers_fn,
                                    options=options, status_fn=status_fn,
+                                   gauge_fn=gauge_fn, gauge_title=gauge_title,
                                    breakdown_fn=breakdown_fn, breakdown_title=breakdown_title,
                                    breakdown_chart_fn=breakdown_chart_fn,
                                    usage_fn=usage_fn, usage_title=usage_title,
@@ -592,7 +600,8 @@ def _build_hardware_screen(ctx) -> tuple[HardwareScreen, dict[str, HardwareTile]
         history_markers_fn=lambda: [hardware.motherboard.cooling_system.env_temperature_celsius,
                                      hardware.warning_temperature, hardware.critical_temperature],
         options=_needs_daemon(_cooling_options(hardware), lambda: _daemon_running(ctx, THERMAL_DAEMON)),
-        status_fn=lambda: _cooling_status(hardware, _daemon_running(ctx, THERMAL_DAEMON))))
+        status_fn=lambda: _cooling_status(hardware, _daemon_running(ctx, THERMAL_DAEMON)),
+        gauge_fn=lambda: _cooling_power_box(hardware), gauge_title="Cooling power"))
     network = HardwareTile("Network", on_select=lambda: _push_network_screen(ctx, hardware))
 
     def refresh() -> None:
