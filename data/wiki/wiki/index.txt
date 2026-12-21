@@ -3,14 +3,13 @@ Welcome to the wiki
 This manual explains the fundamental basics of the operating system. 
 For a quick start, consider [[quick-start]]
 
-
-{{logo}}
-
+The main kernel and its fundamental functionality can be read about on the following pages:
 [[kernel]]
   [[shell]]
   [[filesystem]]
   [[processes]]
 
+Information regarding the hardware can be found on the following pages:
 [[hardware]]
   [[cpu]]
   [[ram]]
@@ -19,6 +18,7 @@ For a quick start, consider [[quick-start]]
   [[cooling]]
   [[network-interfaces]]
 
+Information regarding the network can be found on the following pages:
 [[networking]]
   [[network-basics]]
   [[topology]]
