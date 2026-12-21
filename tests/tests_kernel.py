@@ -2051,6 +2051,41 @@ def test_sys_cooling_power_has_a_box_of_its_own_above_the_status():
     assert power > 0 and f"{power:.1f} W" in "\n".join(screen_rows(buffer))
 
 
+def overview_badge(buffer, label):
+    """(text, background color) of the badge in the compartment of the overview tile `label`."""
+    rows = screen_rows(buffer)
+    top = next(r for r, text in enumerate(rows) if f"+ {label} " in text)
+    row = next(r for r in range(top + 1, buffer.rows) if rows[r][-5:-2].strip())  # the compartment's one filled row
+    return rows[row][-5:-2].strip(), buffer.get_cell(buffer.cols - 4, row).bg_color
+
+
+def test_sys_overview_tiles_carry_a_green_a_while_they_are_active():
+    ctx, buffer, screens, table, hardware = make_sys_context(cols=60, rows=24)
+    sys_command(ctx, [])
+    green = NAMED_COLORS["green"]
+    assert [overview_badge(buffer, label) for label in ("Power", "Cooling", "Network")] == [("A", green)] * 3
+
+
+def test_sys_overview_cooling_carries_an_amber_i_while_it_is_switched_off():
+    ctx, buffer, screens, table, hardware = make_sys_context(cols=60, rows=24)
+    sys_command(ctx, [])
+    hardware.motherboard.cooling_system.active = False
+    screens.active._tick(dt=0.0)
+    assert overview_badge(buffer, "Cooling") == ("I", NAMED_COLORS["amber"])
+    assert overview_badge(buffer, "Power")[0] == "A" and overview_badge(buffer, "Network")[0] == "A"
+
+
+def test_sys_overview_power_carries_an_amber_ob_while_it_is_over_budget():
+    ctx, buffer, screens, table, hardware = make_sys_context(cols=60, rows=24)
+    sys_command(ctx, [])
+    hardware.power_supply_unit.power_output_watts = 1
+    screens.active._tick(dt=0.0)
+    assert overview_badge(buffer, "Power") == ("OB", NAMED_COLORS["amber"])
+    hardware.power_supply_unit.power_output_watts = 500
+    screens.active._tick(dt=0.0)
+    assert overview_badge(buffer, "Power") == ("A", NAMED_COLORS["green"])
+
+
 def test_sys_cooling_detail_lines_keep_a_rule_between_the_coolant_and_the_draw():
     buffer, detail_screen, hardware = open_cooling()
     lines = detail_screen._lines

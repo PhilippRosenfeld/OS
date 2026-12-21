@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 import pyglet
 
+from horus.display.colors import NAMED_COLORS
 from horus.display.screen_buffer import ScreenBuffer
 from horus.display.status_bar import StatusBar
 from horus.processes.process import process as Process
@@ -1175,6 +1176,84 @@ def test_draw_box_cuts_off_the_lines_that_do_not_fit_with_or_without_padding():
     buffer = ScreenBuffer(20, 8)
     draw_box(buffer, 0, 0, 20, 4, "Box", ["one", "two", "three"], padding=0)
     assert "one" in row_text(buffer, 1) and "two" in row_text(buffer, 2) and "three" not in row_text(buffer, 3)
+
+
+def tile_top(buffer, label):
+    return next(r for r in range(buffer.rows) if f"+ {label} " in row_text(buffer, r))
+
+
+def test_hardware_tile_badge_divides_off_the_right_end_over_the_whole_height():
+    screen, buffer, manager, selections = make_hardware(cols=60)
+    screen._columns[1][1].badge = ("A", NAMED_COLORS["green"])
+    screen._render()
+    top = tile_top(buffer, "Cooling")  # five rows high: its border, three inside, its border
+    assert row_text(buffer, top).endswith("+---+|")  # a junction in the top border ...
+    assert row_text(buffer, top + 4).endswith("+---+|")  # ... and in the bottom one
+    assert row_text(buffer, top + 1).endswith("|   ||") and row_text(buffer, top + 3).endswith("|   ||")
+    assert row_text(buffer, top + 2).endswith("| A ||")  # the badge halfway down
+    letter = buffer.get_cell(buffer.cols - 4, top + 2)
+    assert letter.char == "A" and letter.bg_color == NAMED_COLORS["green"] and letter.fg_color == buffer.default_bg
+    for row in range(1, 4):  # the whole compartment is filled, not only the letter
+        assert all(buffer.get_cell(col, top + row).bg_color == NAMED_COLORS["green"]
+                   for col in range(buffer.cols - 5, buffer.cols - 2))
+    assert buffer.get_cell(buffer.cols - 6, top + 2).bg_color == buffer.default_bg  # the divider is not
+
+
+def test_hardware_tile_badge_can_be_two_letters_in_another_color():
+    screen, buffer, manager, selections = make_hardware(cols=60)
+    screen._columns[1][0].badge = ("OB", NAMED_COLORS["amber"])
+    screen._render()
+    top = tile_top(buffer, "Power")
+    assert row_text(buffer, top + 2).endswith("| OB||")
+    assert buffer.get_cell(buffer.cols - 4, top + 2).bg_color == NAMED_COLORS["amber"]
+
+
+def test_hardware_tile_badge_sits_in_the_upper_middle_of_a_tile_with_an_even_number_of_rows():
+    screen, buffer, manager, selections = make_hardware(cols=60, rows=19)
+    screen._columns[1][2].badge = ("A", NAMED_COLORS["green"])
+    screen._render()
+    top = tile_top(buffer, "Network")  # four rows high
+    assert row_text(buffer, top + 1).endswith("| A ||") and row_text(buffer, top + 2).endswith("|   ||")
+
+
+def test_hardware_tile_badge_compartment_cuts_off_the_text_lines_at_the_divider():
+    screen, buffer, manager, selections = make_hardware(cols=60)
+    tile = screen._columns[1][1]
+    tile.lines = ["short", "short", "x" * 40]
+    tile.badge = ("A", NAMED_COLORS["green"])
+    screen._render()
+    top = tile_top(buffer, "Cooling")
+    row = row_text(buffer, top + 3)
+    assert row.endswith("|   ||") and "x" * 21 in row and "x" * 22 not in row  # 21 columns are left for text
+
+
+def test_hardware_tile_without_a_badge_has_no_compartment():
+    screen, buffer, manager, selections = make_hardware(cols=60)
+    top = tile_top(buffer, "Cooling")
+    assert not row_text(buffer, top).endswith("+---+|")
+    assert all("|" not in row_text(buffer, top + row)[-6:-2] for row in (1, 2, 3))
+
+
+def test_hardware_tile_badge_is_left_out_where_it_would_touch_the_label():
+    screen, buffer, manager, selections = make_hardware(cols=30)
+    screen._columns[1][1].badge = ("A", NAMED_COLORS["green"])
+    screen._render()
+    top = tile_top(buffer, "Cooling")
+    assert not row_text(buffer, top).endswith("+---+|")
+    assert "A" not in "".join(row_text(buffer, top + row) for row in (1, 2, 3))
+
+
+def test_hardware_tile_badge_keeps_its_color_in_a_selected_tile_whose_border_is_inverted():
+    screen, buffer, manager, selections = make_hardware(cols=60)
+    screen._columns[1][1].badge = ("I", NAMED_COLORS["amber"])
+    screen._selected_col, screen._selected_row = 1, 1
+    screen._render()
+    top = tile_top(buffer, "Cooling")
+    for row in range(5):  # the junctions and the divider match the border
+        cell = buffer.get_cell(buffer.cols - 6, top + row)
+        assert (cell.fg_color, cell.bg_color) == (buffer.default_bg, buffer.default_fg)
+    letter = buffer.get_cell(buffer.cols - 4, top + 2)
+    assert letter.bg_color == NAMED_COLORS["amber"] and letter.fg_color == buffer.default_bg  # not inverted with it
 
 
 def test_hardware_screen_enter_pauses_its_own_tick_while_a_detail_screen_is_open():

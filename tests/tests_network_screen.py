@@ -141,7 +141,7 @@ def test_the_overview_tile_shows_the_interface_its_ip_and_its_load(system):
     sys_command(ctx, [])
     text = screen_text(buffer)
     assert "eth0 (UP)" in text and f"IP: {iface.ip_address}/24" in text
-    assert "Load: 25.0/100 Mbps (25%)" in text
+    assert "25.0/100 Mbps (25%)" in text
 
 
 def test_the_overview_tile_shows_a_stopped_netd_on_its_first_line(system):

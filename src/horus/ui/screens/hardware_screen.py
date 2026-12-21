@@ -17,12 +17,18 @@ class HardwareTile:
     """One tile in the hardware overview: a title shown in its border and a
     few lines of content. `on_select` fires on Enter while this tile is
     selected -- nothing wires it up yet (no detail panels exist), it's just
-    here so a later drill-down view only needs to pass a callback in."""
+    here so a later drill-down view only needs to pass a callback in.
+
+    `badge`, if set, is a (text, color) shown in a narrow compartment that
+    divides off the right end of the tile over its whole height -- a letter
+    or two telling how the part is doing, on a background of `color`, e.g. an
+    "A" on green for active."""
 
     def __init__(self, label: str, lines: list[str] | None = None, on_select: Callable[[], None] | None = None) -> None:
         self.label = label
         self.lines = lines or []
         self.on_select = on_select
+        self.badge: tuple[str, tuple[int, int, int]] | None = None
 
 
 class HardwareScreen(Screen):
@@ -144,6 +150,29 @@ class HardwareScreen(Screen):
 
     def _draw_tile(self, x: int, y: int, width: int, height: int, tile: HardwareTile, selected: bool) -> None:
         draw_box(self._buffer, x, y, width, height, tile.label, tile.lines, selected, padding=0)
+        if tile.badge is not None:
+            self._draw_badge(x, y, width, height, tile, selected)
+
+    def _draw_badge(self, x: int, y: int, width: int, height: int, tile: HardwareTile, selected: bool) -> None:
+        """Divides off the right end of the tile over its whole height: a junction in the top and the
+        bottom border, a divider between them and, between the divider and the tile's own border,
+        the badge, halfway down. The compartment is filled with the badge's color and the text
+        stands out of it in the screen's background color. Whatever a text line of the tile wrote
+        there is cleared -- the compartment is not part of the text. Left out where it would touch
+        the label."""
+        text, color = tile.badge
+        divider = x + width - 5  # three cells for the badge, then the tile's right border
+        if height < 3 or divider < x + len(f" {tile.label} ") + 2:
+            return
+        border_fg = self._buffer.default_bg if selected else None  # the border is inverted while selected
+        border_bg = self._buffer.default_fg if selected else None
+        for row in (y, y + height - 1):
+            self._buffer.write_string(divider, row, "+", fg=border_fg, bg=border_bg)
+        for row in range(y + 1, y + height - 1):
+            self._buffer.write_string(divider, row, "|", fg=border_fg, bg=border_bg)
+            self._buffer.write_string(divider + 1, row, " " * 3, bg=color)
+        self._buffer.write_string(divider + 1, y + 1 + (height - 3) // 2, text[:3].center(3),
+                                  fg=self._buffer.default_bg, bg=color)
 
     def handle_text(self, text: str) -> None:
         pass

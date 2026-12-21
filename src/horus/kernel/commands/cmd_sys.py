@@ -1,5 +1,6 @@
 from horus.apps.netman.screen import NetmanWindow
 from horus.apps.window_manager import running_app
+from horus.display.colors import NAMED_COLORS
 from horus.filesystem.disk_usage import drive_used_kb
 from horus.hardware.cooling_system import COOLING_TEMPERATURE_CEILING_CELSIUS
 from horus.hardware.cpu import OVERCLOCK_MIN, OVERCLOCK_STEP
@@ -555,6 +556,13 @@ def _push_detail_screen(ctx, title: str, lines_fn, history_fn=None, history_titl
                                    devices_fn=devices_fn, devices_title=devices_title))
 
 
+# What the overview's badges say: a green A for active, an amber I for inactive, an amber OB for a
+# power supply that is over budget.
+_ACTIVE = ("A", NAMED_COLORS["green"])
+_INACTIVE = ("I", NAMED_COLORS["amber"])
+_OVER_BUDGET = ("OB", NAMED_COLORS["amber"])
+
+
 def _build_hardware_screen(ctx) -> tuple[HardwareScreen, dict[str, HardwareTile]]:
     """Assembles the hardware overview from live data: HardwareSpec for the
     machine's static specs, ProcessTable for how much of its CPU/RAM budget
@@ -632,6 +640,7 @@ def _build_hardware_screen(ctx) -> tuple[HardwareScreen, dict[str, HardwareTile]
         storage.lines = [f"{drive.name}: {drive.size} KB" for drive in drives] or ["No drives detected."]
 
         psu_unit = hardware.power_supply_unit
+        power.badge = _OVER_BUDGET if hardware.calculate_total_power_usage() > psu_unit.power_output_watts else _ACTIVE
         power.lines = [
             psu_unit.name + ("" if _daemon_running(ctx, POWER_DAEMON) else ", powerd stopped"),
             f"Output: {hardware.calculate_total_power_usage():.0f}/{psu_unit.power_output_watts} W",
@@ -644,6 +653,7 @@ def _build_hardware_screen(ctx) -> tuple[HardwareScreen, dict[str, HardwareTile]
             f"Cooling power: {cooling_system.calculate_cooling_power():.0f} W",
             f"Temp: {hardware.temperature_celsius:.1f}/{hardware.critical_temperature:.1f} C",
         ]
+        cooling.badge = _ACTIVE if cooling_system.active else _INACTIVE
 
         netd_stopped = ctx.netd is not None and not ctx.netd.is_running()
         network.lines = []
@@ -652,10 +662,12 @@ def _build_hardware_screen(ctx) -> tuple[HardwareScreen, dict[str, HardwareTile]
             network.lines += [
                 f"{iface.name} ({'UP' if iface.enabled else 'DOWN'})" + (", netd stopped" if netd_stopped else ""),
                 f"IP: {iface.ip_address}/{iface.netmask_length}",
-                f"Load: {iface.load_down * iface.link_speed_down_mbps:.1f}/{iface.link_speed_down_mbps} Mbps "
+                # no "Load:" -- the badge compartment leaves the tile 21 columns of text at the sys size
+                f"{iface.load_down * iface.link_speed_down_mbps:.1f}/{iface.link_speed_down_mbps} Mbps "
                 f"({iface.load_down * 100:.0f}%)",
             ]
         network.lines = network.lines or ["No network interfaces."]
+        network.badge = _ACTIVE  # nothing switches the network as a whole off, so it is always active
 
     refresh()  # populate before the first render
 
