@@ -9,6 +9,7 @@ from horus.events.bus import EventBus
 from horus.events.system_log import SystemLog
 from horus.events.types import CommandExecutedEvent, PowerUsageCheckedEvent, ProcessKilledEvent, ProcessStartedEvent
 from horus.filesystem.backend.memory import InMemoryVFS
+from horus.hardware.cooling_system import COOLING_TEMPERATURE_CEILING_CELSIUS
 from horus.hardware.spec import HardwareSpec
 from horus.kernel.commands.cmd_err import err as err_command
 from horus.kernel.commands.cmd_fs import cat, chattr, decrypt, encrypt, ls, rm
@@ -1962,6 +1963,42 @@ def test_sys_cooling_options_panel_toggles_the_active_status():
     detail_screen.handle_motion(pyglet.window.key.MOTION_LEFT)
 
     assert cooling_system.active is False
+
+
+def open_cooling(cols=80, rows=24):
+    ctx, buffer, screens, table, hardware = make_sys_context(cols, rows)
+    sys_command(ctx, ["-c"])
+    return buffer, screens.active, hardware
+
+
+def screen_rows(buffer):
+    return ["".join(buffer.get_cell(c, r).char for c in range(buffer.cols)) for r in range(buffer.rows)]
+
+
+def test_sys_cooling_maximum_cooling_factor_can_go_down_to_zero_and_no_further():
+    buffer, detail_screen, hardware = open_cooling()
+    cooling_system = hardware.motherboard.cooling_system
+    cooling_system.max_cooling_temperature_celsius = 5.0
+    assert cooling_system.max_cooling_temperature_celsius < cooling_system.env_temperature_celsius
+    detail_screen.handle_motion(pyglet.window.key.MOTION_LEFT)
+    assert cooling_system.max_cooling_temperature_celsius == 0.0
+    detail_screen.handle_motion(pyglet.window.key.MOTION_LEFT)
+    assert cooling_system.max_cooling_temperature_celsius == 0.0
+    assert "< 0 C" in "".join(screen_rows(buffer))
+    assert cooling_system._temperature_factor() == 1.0  # below the environment: runs flat out
+
+
+def test_sys_cooling_maximum_cooling_factor_stops_at_its_ceiling():
+    buffer, detail_screen, hardware = open_cooling()
+    cooling_system = hardware.motherboard.cooling_system
+    cooling_system.max_cooling_temperature_celsius = COOLING_TEMPERATURE_CEILING_CELSIUS - 5.0
+    detail_screen.handle_motion(pyglet.window.key.MOTION_RIGHT)  # the first option is selected
+    assert cooling_system.max_cooling_temperature_celsius == COOLING_TEMPERATURE_CEILING_CELSIUS == 150.0
+    detail_screen.handle_motion(pyglet.window.key.MOTION_RIGHT)
+    assert cooling_system.max_cooling_temperature_celsius == 150.0
+    assert "150 C" in "".join(screen_rows(buffer))
+    detail_screen.handle_motion(pyglet.window.key.MOTION_LEFT)  # and it can still go down
+    assert cooling_system.max_cooling_temperature_celsius == 145.0
 
 
 def test_sys_enter_on_other_tiles_does_not_open_a_history_graph():

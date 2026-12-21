@@ -32,6 +32,9 @@ _MAX_COOLING_TEMPERATURE_CELSIUS = 75.0
 # How hard an unregulated unit works (see CoolingSystem.regulated): a fixed
 # fallback speed -- enough at idle, too little under load.
 UNREGULATED_COOLING_FACTOR = 0.35
+# The highest max_cooling_temperature_celsius the sys screen lets one set --
+# past this the unit would never come to run flat out.
+COOLING_TEMPERATURE_CEILING_CELSIUS = 150.0
 
 
 class CoolingSystem:

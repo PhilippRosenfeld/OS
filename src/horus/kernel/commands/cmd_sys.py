@@ -1,6 +1,7 @@
 from horus.apps.netman.screen import NetmanWindow
 from horus.apps.window_manager import running_app
 from horus.filesystem.disk_usage import drive_used_kb
+from horus.hardware.cooling_system import COOLING_TEMPERATURE_CEILING_CELSIUS
 from horus.hardware.cpu import OVERCLOCK_MIN, OVERCLOCK_STEP
 from horus.hardware.ram import DEFAULT_RAM_TIMINGS, RAM_OVERCLOCK_STEP, RAM_TIMINGS
 from horus.hardware.spec import POWER_DAEMON, THERMAL_DAEMON, HardwareSpec
@@ -404,8 +405,8 @@ def _cooling_options(hardware) -> list[SettingOption]:
     cooling_system = hardware.motherboard.cooling_system
 
     def adjust_max_cooling_temperature(delta: float) -> None:
-        cooling_system.max_cooling_temperature_celsius = max(
-            cooling_system.env_temperature_celsius + 1.0, cooling_system.max_cooling_temperature_celsius + delta)
+        cooling_system.max_cooling_temperature_celsius = min(
+            COOLING_TEMPERATURE_CEILING_CELSIUS, max(0.0, cooling_system.max_cooling_temperature_celsius + delta))
 
     def adjust_max_power_draw(delta: int) -> None:
         cooling_system.power_usage_watts_max = max(10, cooling_system.power_usage_watts_max + delta)
