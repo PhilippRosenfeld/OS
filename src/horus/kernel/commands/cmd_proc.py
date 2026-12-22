@@ -118,7 +118,7 @@ def kill(ctx, argv: list[str]) -> None:
 
     _finish_kill(ctx, proc)
     
-@command("start", help_text="Start a system process", category="system")
+@command("start", help_text="Start a system native service (SNS)", category="system")
 def start(ctx, argv: list[str]) -> None:
     try:
         args = _start_parser.parse_args(argv)
@@ -129,7 +129,7 @@ def start(ctx, argv: list[str]) -> None:
         return
     
     if args.list:
-        ctx.write_line("Known services:")
+        ctx.write_line("Known SNS:")
         for spec in (find_service(s.name) for s in _SYSTEM_PROCESSES):
             running = ctx.process_table.get_process_by_name(spec.name) is not None
             status = "RUN" if running else "STOP"
@@ -138,15 +138,15 @@ def start(ctx, argv: list[str]) -> None:
     
     spec = find_service(args.service)
     if spec is None:
-        ctx.write_line(f"start: '{args.service}' - No such service")
+        ctx.write_line(f"start: '{args.service}' - No such SNS")
         return
     
     if ctx.process_table.get_process_by_name(spec.name) is not None:
-        ctx.write_line(f"start: '{args.service}' - Service is already running")
+        ctx.write_line(f"start: '{args.service}' - SNS is already running")
         return
 
     start_service(spec, ctx.process_table, ctx.port_table)
-    ctx.write_line(f"Started service '{spec.name}' (PID {ctx.process_table.get_process_by_name(spec.name).pid})")
+    ctx.write_line(f"Started SNS '{spec.name}' (PID {ctx.process_table.get_process_by_name(spec.name).pid})")
 
 
 def _finish_kill(ctx, proc) -> None:

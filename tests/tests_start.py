@@ -46,7 +46,7 @@ def test_start_runs_the_service_and_opens_its_ports(system):
     out = run("netd")
     netd = processes.get_process_by_name("netd")
     assert netd is not None
-    assert f"Started service 'netd' (PID {netd.pid})" in out
+    assert f"Started SNS 'netd' (PID {netd.pid})" in out
     assert ports.find("udp", 53, "10.0.0.2").pid == netd.pid      # bound to every interface
 
 
@@ -59,7 +59,7 @@ def test_started_process_matches_its_blueprint(system):
 
 def test_a_service_without_ports_starts_too(system):
     run, processes, ports = system
-    assert "Started service 'crond'" in run("crond")
+    assert "Started SNS 'crond'" in run("crond")
     assert processes.get_process_by_name("crond") is not None
     assert len(ports.list()) == 0
 
@@ -69,21 +69,21 @@ def test_a_killed_service_can_be_started_again(system):
     run("netd")
     kill(processes, "netd")
     assert not ports.is_open("udp", 53)
-    assert "Started service 'netd'" in run("netd")
+    assert "Started SNS 'netd'" in run("netd")
     assert ports.is_open("udp", 53)
 
 
 def test_starting_a_running_service_is_refused(system):
     run, processes, ports = system
     run("netd")
-    assert "start: 'netd' - Service is already running" in run("netd")
+    assert "start: 'netd' - SNS is already running" in run("netd")
     assert sum(p.name == "netd" for p in processes.list_processes()) == 1
     assert len(ports.list()) == 1
 
 
 def test_an_unknown_service_is_reported(system):
     run, processes, _ = system
-    assert "start: 'nope' - No such service" in run("nope")
+    assert "start: 'nope' - No such SNS" in run("nope")
     assert processes.list_processes() == []
 
 
@@ -107,7 +107,7 @@ def test_start_works_without_a_port_table():
 def test_list_shows_every_known_service(system, flag):
     run, _, _ = system
     out = run(flag)
-    assert "Known services:" in out
+    assert "Known SNS:" in out
     for spec in _SYSTEM_PROCESSES:
         assert spec.name in out and spec.description in out
 
