@@ -2,8 +2,52 @@ Kernel: Shell
 
 Part of [[kernel]].
 
-The shell reads a line, finds the command and runs it.
-Use the arrow keys for history and Tab to complete a
-name. man shows the manual of a command.
+The shell is where you type. Its prompt shows who 
+and where you are, for example name@/folder > . Type a
+command, press Enter and the answer appears below.
+
+Typing a command
+  A command is a name, followed by what it should work on:
+      ls
+      cat notes.txt
+      chmod 644 notes.txt
+      
+  Words that start with a dash are options. They change
+  how the command works: ls -a. Put a name with spaces in
+  quotes, so that it stays one word: cat "my file".
+  Not sure how a command works? man <name> explains it.
+  Typing the command with --help does the same.
+
+Going back
+  Up         the command you typed before
+  Down       and forward again to the newer ones
+  What you were just typing is kept: go back with Down
+  to get it again.
+
+Completing names
+  Type the first letters of a file or folder and press
+  Tab. If only one name fits, it is filled in. If
+  several fit, the first Tab fills in one of them, a
+  second Tab lists all of them and every further Tab
+  switches to the next.
+
+Editing a line
+  Left / Right        move one character
+  Ctrl+Left / Right   move one word
+  Home / End          jump to the start or the end
+  Delete / Backspace  remove a character
+  Insert              switch between insert and overwrite
+
+Copy and paste
+  Ctrl+A   select everything you typed
+  Ctrl+C   copy the selection
+  Ctrl+X   cut the selection
+  Ctrl+V   paste
+
+Scrolling and clearing
+  Page Up / Page Down   look at older output and back
+  cls                   empties the screen
+
+If a command keeps running, Ctrl+C stops it.
 
 See also: [[filesystem]], [[processes]]
