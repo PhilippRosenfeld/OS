@@ -3,7 +3,7 @@ Welcome to the wiki
 This manual explains the fundamental basics of the operating system. 
 For a quick start, consider [[quick-start]]
 
-The main kernel and its fundamental functionality can be read about on the following pages:
+Information regarding the main kernel and its fundamental functionality can be found on the following pages:
 [[kernel]]
   [[shell]]
   [[filesystem]]
