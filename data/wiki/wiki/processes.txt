@@ -2,8 +2,41 @@ Kernel: Processes
 
 Part of [[kernel]].
 
-Every running program is a process with an id. ps lists
-them, top shows how much CPU and memory they use and
-kill ends one.
+Everything that runs on your machine is a process: the
+shell you type in, the daemons in the background and every
+program you start. Each one has a number, its PID, a name
+and an owner.
 
-See also: [[cpu]], [[ram]], [[shell]]
+Looking at what runs
+  ps             a list of the processes right now
+  top            the same list, live
+
+  The columns of the list include:
+      PID    the number of the process
+      NAME   what it is
+      USER   who owns it
+      CPU%   its share of the processor
+      MEM    its memory, in KB and in percent
+      UPTIME how long it has been running
+      CRIT   Y if it is vital for the system
+
+Ending a process
+  kill <pid> ends the process with that number.
+  You may end your own processes. Admins and root may end
+  anyone's. Otherwise you get "Operation not permitted".
+  A process marked Y in the CRIT column is vital and 
+  ending it crashes the system.
+
+System native services (SNS)
+These are services that are required for your system
+to run and control fundamental parts. By default, they
+run as daemons in the background, but may be killed 
+either willing or unwillingly, hindering system
+behaviour.
+
+Starting a SNS
+  start -l           lists SNS and whether they run
+  start <name>       starts a SNS that has stopped
+
+
+See also: [[cpu]], [[ram]], [[cooling]], [[shell]]
