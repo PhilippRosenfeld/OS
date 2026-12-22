@@ -1,8 +1,38 @@
 Kernel
 
-The kernel runs your commands, keeps track of processes
-and owns the filesystem. Everything else builds on it.
+The kernel is the heart of the system. You never talk to it
+directly -- you type a command and the kernel carries it
+out. Files, programs and the hardware all answer to it.
 
+Basic commands
+  man           lists every command
+  man <name>    explains one command
+  ls            shows what is in the current folder
+  ps            shows what is running right now
+  sys           opens the hardware overview
+
+
+Common error messages
+  <name>: Command not found
+      The command does not exist. Check the spelling and
+      use man to see what is available.
+  Parse error: ...
+      A quote was opened and never closed. Words in
+      quotes belong together: "my file" is one name.
+  Warnings and errors from the machine itself are
+  collected by err, the newest first.
+
+Services
+  The system runs small programs in the background, so called daemons. 
+  These are used to control different parts of the system, such as 
+  network or hardware. start -l lists them and whether
+  they run; start <name> starts one that has stopped. If
+  a part of the machine stops working, it may be because of a missing
+  service.
+  A few are vital, as they control crucial system functions, ending them 
+  will crash the system, which is rarely what you want.
+
+For further information about parts of the kernel, go on reading:
   [[shell]]        typing commands, history, completion
   [[filesystem]]   files, folders and permissions
   [[processes]]    what is running and how to stop it
