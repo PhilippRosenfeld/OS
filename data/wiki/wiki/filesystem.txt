@@ -2,8 +2,72 @@ Kernel: Filesystem
 
 Part of [[kernel]].
 
-Files live in folders, like on any Unix system. Use ls
-to list, cd to change the folder, mkdir and rm to create
-and remove. chmod changes who may read or write a file.
+All files live in folders, and folders live in other
+folders. The top of it all is /. The prompt always shows
+where you are. Folders are written with a slash between
+them: /system/root/poems.
+
+Looking around
+  ls               lists what is in the current folder
+  ls -a            also shows hidden files
+  ls -m            shows additional info about owner, size, dates and flags
+  ls -R            shows folders and their content as a tree
+  cd <folder>      goes into a folder
+  cd ..            goes one folder up
+  cat <file>       prints a text file
+
+Creating and removing
+  mkdir <name>     creates a folder
+  rm <name>        removes a file or an empty folder
+  A folder that still has something in it is not removed:
+  empty it first.
+
+Drives
+  Every drive of your machine shows up as a folder. The
+  system drive is /, the other drives can be found under 
+  their respective mounting points, such as /mnt/m1 or
+  /mnt/m2. A file lands on the drive whose folder it is
+  in. 
+
+Owners and permissions
+  Every file has an owner, and the owner decides who may
+  read or change it. chmod takes three digits, one each
+  for the owner, the group and everyone else:
+      chmod 644 notes.txt
+  Per digit, add 4 for reading and 2 for writing: 6 is
+  read and write, 4 is read only, 0 is nothing at all.
+  So 644 means: the owner reads and writes, the others
+  may only read. The middle digit is not used so far.
+
+Flags
+  chattr switches three flags on a file or a folder:
+      chattr +H notes.txt     hidden: ls only shows it
+                              with -a
+      chattr +p notes.txt     protected: only root may
+                              change or remove it
+      chattr +i notes.txt     immutable: nobody may change
+                              it, until you take +i off
+  A minus takes a flag off again: chattr -H notes.txt.
+
+Encrypting
+  encrypt <file>             locks a file; the message names
+                             the new file and, if you did
+                             not give a key, a key
+  encrypt -k <key> <file>    locks it with your own key
+  decrypt -k <key> <file>    unlocks it again
+  Without the key an encrypted file cannot be read, 
+  so remember it.
+
+Users
+  whoami shows who you are, su <name> switches to another
+  user.
+
+Common messages
+  No such file or directory   check the name with ls
+  Permission denied           you may not read or change it
+  Operation not permitted     only the owner or root may
+                              change that
+  File is protected           a +p flag is in the way
+  Directory not empty         remove what is inside first
 
 See also: [[shell]], [[processes]]
