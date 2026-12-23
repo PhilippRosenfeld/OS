@@ -1,9 +1,24 @@
 Networking
 
 Hosts talk to each other over networks. Your machine sits
-in the LAN; other networks lie behind the gateway. All of
-it is run by the network daemon netd -- without netd there
-are no names, no routes and no firewall.
+in the LAN; other networks lie behind the gateway. Even
+this wiki comes from a host on the network.
+
+The network manager
+  The commands for the network belong to netman, not to
+  the main shell. Type netman to open it, then:
+  help          lists the commands
+  status        shows your interfaces
+  hosts         lists the hosts your interface knows
+  ping <host>   tells whether a host answers
+  exit          closes it, netman keeps running
+  quit          ends it
+
+The network daemon
+  netd runs the network in the background. Without it
+  names are not looked up, you cannot connect to other
+  hosts and nothing can be changed. Your firewall keeps
+  working. start netd in the main shell brings it back.
 
 The basics
   [[network-basics]]          addresses, netmasks, gateway
