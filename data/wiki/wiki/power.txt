@@ -2,8 +2,30 @@ Hardware: Power
 
 Part of [[hardware]].
 
-The power supply feeds every part. Each part draws more
-the harder it works, and too little power makes the
-system unstable.
+The power supply feeds every part of the machine. It can
+only deliver so much, and each part draws more the harder
+it works.
 
-See also: [[cpu]], [[cooling]]
+Looking at the power
+  sys -p        opens the power screen
+  It shows what the power supply delivers, how much each
+  part draws and how the total has changed over time.
+
+Over budget
+  The machine is over budget when the parts draw more than
+  the supply delivers. A warning sounds, err records it and
+  the overview shows OB.
+
+Saving power
+  - end processes you do not need
+  - disable CPU cores or RAM modules
+  - lower the overclocking of CPU and RAM
+  - limit the power draw of the cooling, but keep an eye
+    on the temperature
+
+The power daemon
+  powerd watches the budget. Without it nobody notices
+  that the machine is over budget, and the overview shows
+  MD. start powerd brings it back.
+
+See also: [[cpu]], [[ram]], [[cooling]]
