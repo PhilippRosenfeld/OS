@@ -557,10 +557,12 @@ def _push_detail_screen(ctx, title: str, lines_fn, history_fn=None, history_titl
 
 
 # What the overview's badges say: a green A for active, an amber I for inactive, an amber OB for a
-# power supply that is over budget.
+# power supply that is over budget and an amber MD (missing daemon) while the service that controls
+# the part is not running -- MD wins over the others, nothing watches the part then.
 _ACTIVE = ("A", NAMED_COLORS["green"])
 _INACTIVE = ("I", NAMED_COLORS["amber"])
 _OVER_BUDGET = ("OB", NAMED_COLORS["amber"])
+_MISSING_DAEMON = ("MD", NAMED_COLORS["amber"])
 
 
 def _build_hardware_screen(ctx) -> tuple[HardwareScreen, dict[str, HardwareTile]]:
@@ -640,34 +642,42 @@ def _build_hardware_screen(ctx) -> tuple[HardwareScreen, dict[str, HardwareTile]
         storage.lines = [f"{drive.name}: {drive.size} KB" for drive in drives] or ["No drives detected."]
 
         psu_unit = hardware.power_supply_unit
-        power.badge = _OVER_BUDGET if hardware.calculate_total_power_usage() > psu_unit.power_output_watts else _ACTIVE
+        if not _daemon_running(ctx, POWER_DAEMON):
+            power.badge = _MISSING_DAEMON
+        elif hardware.calculate_total_power_usage() > psu_unit.power_output_watts:
+            power.badge = _OVER_BUDGET
+        else:
+            power.badge = _ACTIVE
         power.lines = [
-            psu_unit.name + ("" if _daemon_running(ctx, POWER_DAEMON) else ", powerd stopped"),
+            psu_unit.name,
             f"Output: {hardware.calculate_total_power_usage():.0f}/{psu_unit.power_output_watts} W",
             f"Headroom: {psu_unit.power_output_watts - hardware.calculate_total_power_usage():.0f} W",
         ]
 
         cooling_system = hardware.motherboard.cooling_system
         cooling.lines = [
-            cooling_system.name + ("" if _daemon_running(ctx, THERMAL_DAEMON) else ", thermald stopped"),
+            cooling_system.name,
             f"Cooling power: {cooling_system.calculate_cooling_power():.0f} W",
             f"Temp: {hardware.temperature_celsius:.1f}/{hardware.critical_temperature:.1f} C",
         ]
-        cooling.badge = _ACTIVE if cooling_system.active else _INACTIVE
+        if not _daemon_running(ctx, THERMAL_DAEMON):
+            cooling.badge = _MISSING_DAEMON
+        else:
+            cooling.badge = _ACTIVE if cooling_system.active else _INACTIVE
 
         netd_stopped = ctx.netd is not None and not ctx.netd.is_running()
         network.lines = []
         for iface in hardware.motherboard.network_interfaces:
-            # the tile shows three lines -- a stopped netd goes on the first, so it's never cut off
             network.lines += [
-                f"{iface.name} ({'UP' if iface.enabled else 'DOWN'})" + (", netd stopped" if netd_stopped else ""),
+                f"{iface.name} ({'UP' if iface.enabled else 'DOWN'})",
                 f"IP: {iface.ip_address}/{iface.netmask_length}",
                 # no "Load:" -- the badge compartment leaves the tile 21 columns of text at the sys size
                 f"{iface.load_down * iface.link_speed_down_mbps:.1f}/{iface.link_speed_down_mbps} Mbps "
                 f"({iface.load_down * 100:.0f}%)",
             ]
         network.lines = network.lines or ["No network interfaces."]
-        network.badge = _ACTIVE  # nothing switches the network as a whole off, so it is always active
+        # nothing switches the network as a whole off, so with netd running it is always active
+        network.badge = _MISSING_DAEMON if netd_stopped else _ACTIVE
 
     refresh()  # populate before the first render
 

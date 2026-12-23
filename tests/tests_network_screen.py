@@ -144,11 +144,24 @@ def test_the_overview_tile_shows_the_interface_its_ip_and_its_load(system):
     assert "25.0/100 Mbps (25%)" in text
 
 
-def test_the_overview_tile_shows_a_stopped_netd_on_its_first_line(system):
-    ctx, buffer, _, processes = system
+def test_the_overview_badge_says_md_while_netd_is_not_running(system):
+    ctx, buffer, hardware, processes = system
+    sys_command(ctx, [])
+    tile = next(t for column in ctx.screens.active._columns for t in column if t.label == "Network")
+    assert tile.badge[0] == "A"
+
+    kill(processes, "netd")
+    ctx.screens.active._tick(dt=0.0)
+
+    assert tile.badge[0] == "MD"
+
+
+def test_the_overview_tile_leaves_a_stopped_netd_to_the_badge(system):
+    ctx, buffer, hardware, processes = system
     kill(processes, "netd")
     sys_command(ctx, [])
-    assert "eth0 (UP), netd stopped" in screen_text(buffer)
+    text = screen_text(buffer)
+    assert "eth0 (UP)" in text and "netd stopped" not in text
 
 
 # --- netman in the box ---

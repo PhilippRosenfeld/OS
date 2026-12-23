@@ -159,11 +159,44 @@ def test_without_powerd_the_power_screen_says_so(system):
 
 # --- the overview ---
 
-def test_the_overview_tiles_show_a_stopped_daemon_on_their_first_line(system):
+def overview_badges(ctx):
+    """The text on each overview tile's badge, by the tile's label."""
+    return {tile.label: tile.badge[0] for column in ctx.screens.active._columns for tile in column if tile.badge}
+
+
+@pytest.mark.parametrize("daemon, label", [(POWER_DAEMON, "Power"), (THERMAL_DAEMON, "Cooling")])
+def test_the_overview_badge_says_md_while_the_parts_daemon_is_missing(system, daemon, label):
+    ctx, buffer, hardware, processes, _ = system
+    sys_command(ctx, [])
+    assert overview_badges(ctx)[label] == "A"
+
+    kill(processes, daemon)
+    ctx.screens.active._tick(dt=0.0)
+
+    badges = overview_badges(ctx)
+    assert badges.pop(label) == "MD"
+    assert set(badges.values()) == {"A"}  # the other parts keep their own daemons
+
+
+def test_a_missing_daemon_is_shown_rather_than_over_budget_or_switched_off(system):
+    ctx, buffer, hardware, processes, _ = system
+    hardware.power_supply_unit.power_output_watts = 1
+    hardware.motherboard.cooling_system.active = False
+    sys_command(ctx, [])
+    assert (overview_badges(ctx)["Power"], overview_badges(ctx)["Cooling"]) == ("OB", "I")
+
+    kill(processes, POWER_DAEMON)
+    kill(processes, THERMAL_DAEMON)
+    ctx.screens.active._tick(dt=0.0)
+
+    assert (overview_badges(ctx)["Power"], overview_badges(ctx)["Cooling"]) == ("MD", "MD")
+
+
+def test_the_overview_tiles_leave_a_stopped_daemon_to_the_badge(system):
     ctx, buffer, hardware, processes, _ = system
     kill(processes, THERMAL_DAEMON)
     kill(processes, POWER_DAEMON)
     sys_command(ctx, [])
     text = screen_text(buffer)
-    assert f"{hardware.power_supply_unit.name}, powerd stopped" in text
-    assert f"{hardware.motherboard.cooling_system.name}, thermald stopped" in text
+    assert hardware.power_supply_unit.name in text and hardware.motherboard.cooling_system.name in text
+    assert "stopped" not in text
