@@ -2,8 +2,32 @@ Hardware: Network interfaces
 
 Part of [[hardware]].
 
-An interface is the plug your machine talks through. It
-has an address, a netmask and a speed. iface shows them,
-up and down switch an interface on and off.
+A network interface is your machine's connection to the
+outside. Everything you send or receive goes through it.
+The interface of your machine is called eth0.
+
+Looking at the interfaces
+  sys -n        opens the network screen
+  It shows every interface with its state, its address and
+  how much of its speed is in use. The network manager
+  netman runs on the same screen. For further information
+  about it, read [[networking]]
+
+What an interface has
+  State         UP or DOWN. Nothing gets through an
+                interface that is down.
+  IP address    where others can reach you
+  Link speed    how much can be received (download) and
+                sent (upload)
+  Latency       how long it takes until an answer arrives
+  Packet loss   how much gets lost on the way
+
+The network daemon
+  netd handles the network. Without it names and routes
+  do not work, nothing can be changed and the overview
+  shows MD. start netd brings it back.
+
+How to change these settings is explained in
+[[configuring-interfaces]].
 
 See also: [[network-basics]], [[networking]]
