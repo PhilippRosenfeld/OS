@@ -1,13 +1,37 @@
 Hardware
 
-The machine you play on has a CPU, memory, storage, power,
-cooling and network interfaces. Open the overview with sys.
+Hardware is the physical parts your system runs on: CPU,
+memory, drives, power supply, cooling and network. Every
+program you start puts it to work. More work means more
+power draw, and more power draw means more heat.
 
-  [[cpu]]                 cores and clock speed
+Hardware overview
+  sys           opens the overview of all parts
+  Select a part and press Enter to see its details. Each
+  part can also be opened directly:
+      sys -C    CPU
+      sys -r    RAM
+      sys -s    storage
+      sys -p    power
+      sys -c    cooling
+      sys -n    network
+
+Status of the external parts
+  Power, cooling and network show their state in the
+  overview:
+      A     active
+      I     inactive
+      OB    over budget: the machine draws more power
+            than the supply delivers
+      MD    missing daemon: the SNS used to control
+            this part is not running
+
+For further information about the parts, go on reading:
+  [[cpu]]                 cores and overclocking
   [[ram]]                 memory and what fills it
-  [[storage]]             disks and free space
+  [[storage]]             drives and free space
   [[power]]               supply and consumption
-  [[cooling]]             fans and temperature
+  [[cooling]]             temperature and coolant
   [[network-interfaces]]  the cables to the outside
 
 Back to the [[index]].
