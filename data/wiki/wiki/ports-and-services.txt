@@ -2,23 +2,21 @@ Networking: Ports and services
 
 Part of [[networking]].
 
-A host offers services, each behind a port: ssh on 22,
-the wiki on 80. The port says which service you mean when
-you talk to the host.
+A host can offer several services, each behind a port with
+a number: ssh on 22 lets you log in, http on 80 serves
+pages like this wiki. The port says which one you mean.
 
-  hosts                  the hosts you know
-  hosts wiki             the services of one
-  scan wiki              ask a host which ports answer
-  ports                  what listens on this machine
-  ports -a               and who is connected to it
+In netman
+  hosts <host>    the services a host offers
+  scan <host>     asks the host which ports answer
+  ports           what listens on your own machine
+  ports -a        and who is connected to it
 
-scan shows a state for each port:
+What a scan tells you
   open        a service answers
-  filtered    a firewall swallows the probe; scan only
-              lists these if a rule names the port
+  filtered    a firewall swallows the question
 
-A port that is not listed is closed or filtered by the
-default policy: a scan cannot tell the two apart.
-connect uses port 22 unless you name another one.
+  A port that is not listed is closed or filtered, the
+  scan cannot tell the two apart.
 
 See also: [[firewall]], [[remote-login]]
