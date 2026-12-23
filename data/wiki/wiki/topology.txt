@@ -2,8 +2,22 @@ Networking: Topology
 
 Part of [[networking]].
 
-Two networks are connected: the LAN (192.168.1.0/24)
-where you are, and CORP (172.16.4.0/24). Only the
-gateway connects them. hosts shows which host sits where.
+There are several networks, and you are in exactly one.
+For example, consider these two LANs:
+
+  LAN 192.168.1.0/24            CORP 172.16.4.0/24
+  your machine, dns, wiki       company hosts
+            |                           |
+            +--------- gateway ---------+
+                     192.168.1.10
+
+Only the gateway connects the two. Hosts in your LAN are
+reached directly, everything for CORP goes through the
+gateway. With a wrong gateway the LAN still works, but
+CORP is out of reach.
+
+Finding your way around
+  hosts               which host is in which network
+  traceroute <host>   the way to a host, hop by hop
 
 See also: [[routing]], [[network-basics]]
