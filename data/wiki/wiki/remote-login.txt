@@ -2,8 +2,25 @@ Networking: Remote login
 
 Part of [[networking]].
 
-scan lists what a host offers, connect opens a shell on
-it and get and put copy files in both directions. Some
-hosts ask for a password, others sit behind a firewall.
+You can work on another host as if you sat in front of it.
+For that the host needs an ssh service, and you need an
+account there.
 
-See also: [[firewall]], [[routing]]
+Connecting
+  In netman:
+  connect user@host
+
+  Without a user your own name is used. A new window opens, 
+  and what you do there happens on the other host.
+
+On the other host
+  help          lists what you can do there
+  ls, cd, cat   look around as usual
+  get <file>    copies a file to your machine
+  put <file>    copies a file to the host
+  exit          ends the connection
+
+get and put use the folder you were in when you started
+netman. They do not overwrite a file unless you add -f.
+
+See also: [[ports-and-services]], [[firewall]]
