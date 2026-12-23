@@ -20,8 +20,15 @@ Information regarding the hardware can be found on the following pages:
 
 Information regarding the network can be found on the following pages:
 [[networking]]
-  [[network-basics]]
-  [[topology]]
-  [[firewall]]
-  [[routing]]
-  [[remote-login]]
+  Basics:
+    [[network-basics]]
+    [[topology]]
+    [[configuring-interfaces]]
+  Finding and reaching hosts:
+    [[dns]]
+    [[routing]]
+    [[ports-and-services]]
+    [[remote-login]]
+  Rules and trouble:  
+    [[firewall]]
+    [[troubleshooting]]
