@@ -2,9 +2,30 @@ Networking: Basics
 
 Part of [[networking]].
 
-Every host has an address like 192.168.1.23. The netmask
-tells which addresses are in the same network. Anything
-else goes through the gateway. Check yours with iface and
-hosts.
+IP address
+  Every host has one, for example 192.168.1.6. This is how
+  others find it. Names like wiki are only a comfort, see
+  [[dns]].
 
-See also: [[topology]], [[routing]]
+Netmask
+  Tells who your neighbours are. It is written behind the
+  address and are typically multiples of 8, up to 32. For
+  example, 192.168.1.6/24 means that every address that
+  starts with 192.168.1 is in your network and reached
+  directly.
+
+Gateway
+  The door to everything else. Whatever is not in your own
+  network goes to the gateway, which passes it on.
+
+Port
+  One host can offer several things. The port says which
+  one you mean, see [[ports-and-services]].
+
+Looking them up
+  iface eth0    your address and speed
+  route         your network and your gateway
+  hosts         the addresses of other hosts
+  These commands belong to netman, see [[networking]].
+
+See also: [[topology]], [[configuring-interfaces]]
