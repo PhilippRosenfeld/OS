@@ -2,8 +2,24 @@ Hardware: Cooling
 
 Part of [[hardware]].
 
-Fans carry the heat away. The hotter the CPU, the louder
-and faster they run. Without cooling the machine
-throttles and finally shuts down.
+Everything that draws power turns it into heat. The cooling
+system carries that heat away with its coolant. The hotter
+the machine gets, the harder the cooling works.
 
-See also: [[cpu]], [[power]]
+Looking at the cooling
+  sys -c        opens the cooling screen
+  It shows the temperature and how it has changed over
+  time, the cooling power and the state of the coolant.
+
+When it gets too hot
+  Above the warning temperature a warning sounds and memory
+  errors become likely. At the critical temperature the
+  machine shuts down. End processes you do not need, lower
+  the overclocking or let the cooling work harder.
+
+The thermal daemon
+  thermald regulates the cooling. Without it the cooling
+  runs at a fixed, low speed, its settings are locked and
+  the overview shows MD. start thermald brings it back.
+
+See also: [[cpu]], [[power]], [[ram]]
