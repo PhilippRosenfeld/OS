@@ -2,7 +2,30 @@ Hardware: Storage
 
 Part of [[hardware]].
 
-Disks keep your files. A full disk stops you from saving
-anything new.
+Drives persistently keep your files, also while the machine 
+is off. Your machine has a system drive and two more drives.
 
-See also: [[filesystem]], [[ram]]
+Looking at the drives
+  sys -s        opens the storage screen
+  It shows how full each drive is, how much is being read
+  and written, the power it draws and the boot disks.
+
+Where files end up
+  Every drive is a folder in the filesystem:
+      /          System Drive
+      /mnt/m1    M.1
+      /mnt/m2    M.2
+  A file takes up space on the drive whose folder it is
+  in.
+
+Busy drives
+  Reading and writing draws more power. Swapping keeps the
+  system drive busy, too, so a drive you can hear working
+  may be a sign that the memory is full.
+
+Boot disks
+  The system starts from its boot disks. The screen lists
+  their parts as SUCCESSFUL or FAILED and marks the disk
+  the system was started from with "(boot)".
+
+See also: [[filesystem]], [[ram]], [[power]]
