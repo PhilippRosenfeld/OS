@@ -2,9 +2,27 @@ Networking: Routing
 
 Part of [[networking]].
 
-A packet to another network goes to the gateway first.
-route shows where it will go, traceroute shows every hop
-and ping tells if the host answers. A wrong gateway or
-netmask cuts you off.
+A route is the way your data takes. Hosts in your own
+network are reached directly. Everything else goes to the
+gateway first, which passes it on.
+
+In netman
+  route                 your routes and if they work
+  route <host>          the way to one host
+  ping <host>           does the host answer?
+  traceroute <host>     every stop on the way
+
+route <host> says "direct" for a neighbour and "via" with
+the address of the gateway for everyone else.
+
+Reading a trace
+  Each line is one stop with the time it took. A * means
+  no answer. Where the answers end is where the problem
+  lies.
+
+When there is no way
+  Network unreachable: No route to ...
+      Check that eth0 is UP and that address, netmask and
+      gateway are right, see [[configuring-interfaces]].
 
 See also: [[topology]], [[firewall]]
