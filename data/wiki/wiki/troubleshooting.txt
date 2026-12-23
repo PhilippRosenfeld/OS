@@ -2,38 +2,43 @@ Networking: Troubleshooting
 
 Part of [[networking]].
 
-Read the message, then follow the line.
+Find the message you got and read what follows it.
 
 netd is not running
-  Start it: start netd. Names and routes need it.
+  Start it in the main shell: start netd.
+
+eth0 is down
+  Switch it on in netman: up eth0.
 
 Network unreachable: No route to ...
-  No interface network holds the address and there is no
-  gateway. Check route, status, set-gw, set-mask, up.
+  There is no way to the address. Check status and route,
+  see [[configuring-interfaces]].
 
 DNS server ... is not reachable
-  set-dns points at the wrong place. Try the address
-  instead of the name; see [[dns]].
+  The wrong server is set, or there is no way to it. Try
+  the address instead of the name, see [[dns]].
 
 unknown host
-  The DNS server has no such name. hosts lists the ones
-  you know, nslookup asks the server.
+  There is no such name. hosts lists the ones you know.
+
+Request timed out
+  A ping got no answer: the host is off, a firewall drops
+  it, or the packet got lost.
 
 host ... does not respond
-  The host is off, or something on the way drops the
-  packets. traceroute shows how far they get.
+  The host is off or cannot be reached. traceroute shows
+  how far you get.
 
 connection ... timed out
   A firewall drops it: yours (fw list) or the host's.
 
 port ... is closed
-  The host has no service there. scan lists the ports.
+  Nothing is offered there. scan shows the ports.
 
 permission denied for user@host
-  Wrong user or wrong password; the answer is the same
-  for both.
+  Wrong user or wrong password.
 
 fw: permission denied
-  Changing the firewall takes admin rights: su.
+  Changing the rules takes admin rights, see [[firewall]].
 
 See also: [[firewall]], [[routing]], [[dns]]
