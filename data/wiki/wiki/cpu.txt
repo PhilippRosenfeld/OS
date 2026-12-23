@@ -2,7 +2,25 @@ Hardware: CPU
 
 Part of [[hardware]].
 
-The CPU runs your processes. More cores and a higher
-clock speed mean more work at once; a busy CPU gets hot.
+The CPU does the work: every process runs on one of its
+cores. The more runs, the busier the cores are, and a busy
+CPU draws more power and gets hot.
 
-See also: [[processes]], [[cooling]]
+Looking at the CPU
+  sys -C        opens the CPU screen. 
+  It shows the load, the power draw and, for every core,
+  its activity over time and what it is working on.
+
+Cores
+  A core can be Working, Active (waiting for work) or
+  Disabled. A disabled core does nothing and draws no
+  power; its processes move to the other cores. Fewer
+  cores means less power to work with. At least one core
+  always has to stay on.
+
+Overclocking
+  "Overclock all cores" raises the clock speed up to 150%.
+  The CPU gets faster, but it draws more power and
+  produces more heat.
+
+See also: [[processes]], [[cooling]], [[power]]
