@@ -2,8 +2,39 @@ Hardware: RAM
 
 Part of [[hardware]].
 
-Memory holds the data of running processes. When it runs
-out, the system starts killing programs. free shows how
-much is left.
+Memory holds what your processes are working with. Every
+process takes its share, so the more runs, the fuller it
+gets.
 
-See also: [[processes]], [[storage]]
+Looking at the memory
+  sys -r        opens the RAM screen
+  The RAM screen shows how full the memory is, which
+  process holds which part of it, and the modules.
+
+Swap
+  When the RAM is full, the rest is moved to swap space on
+  the system drive. A process with memory in swap runs
+  much slower, and the drive is kept busy.
+
+Out of memory
+  If RAM and swap are both full, the system ends the
+  process that uses the most memory. It does not spare
+  vital ones, and losing one of those crashes the system.
+
+Modules
+  A module can be disabled. It then draws no power, but
+  its space is gone. At least one module always has to
+  stay on.
+
+Clock and timings
+  "Clock" raises the memory speed up to 140%.
+  "Timings" goes from Relaxed over Standard and Tight to
+  Extreme. Tighter timings are faster, but less stable,
+  above all with a raised clock.
+
+Memory errors
+  A raised clock, tight timings and heat can cause errors.
+  Most are corrected without harm, but some crash a
+  process or damage a file. err lists them.
+
+See also: [[processes]], [[storage]], [[cooling]]
