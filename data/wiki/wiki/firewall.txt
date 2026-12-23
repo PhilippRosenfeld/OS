@@ -3,30 +3,28 @@ Networking: Firewall
 Part of [[networking]].
 
 A firewall decides what may pass. Every host has one, and
-so does yours. Each rule names a direction (in or out), a
-protocol (tcp, udp or icmp), a port and what to do: allow
-or deny. A rule may be limited to one host.
+so does yours. It holds a list of rules. Each rule allows
+or denies traffic in one direction, in or out.
 
-  fw list                              show the rules
-  fw add allow in tcp 22 192.168.1.5   add a rule
-  fw del 2                             remove rule 2
+In netman
+  fw list                   shows the rules
+  fw add deny in tcp 22     nobody reaches your port 22
+  fw add deny out tcp 23    you reach no port 23
+  fw add deny out icmp      your pings do not get out
+  fw del 2                  removes rule 2
 
-Rules are checked from the top and the first one that fits
-decides. Traffic no rule fits gets the default policy,
-which fw list shows below the rules. A new rule goes to the
-end, so an older rule for the same port wins: delete it
-first, or add the exception before the general rule.
-
-Allow in tcp 22 for one host, then deny in tcp 22:
+A host at the end limits a rule to that host:
   fw add allow in tcp 22 192.168.1.5
-  fw add deny in tcp 22
 
-What a deny looks like from outside: nothing comes back.
-connect ends with "timed out" and scan lists the port as
-filtered. A port without a service on it says "closed".
+Which rule counts
+  The first rule that fits decides, and a new rule always
+  goes to the end. So add an exception before the general
+  rule. If no rule fits, the default policy applies,
+  fw list shows it below the rules.
 
-Your own firewall also stops what you send: a deny out
-rule keeps you from reaching that host or port. Only
-admins may change the rules -- see su.
+What you notice
+  Denied traffic gets no answer: a connection times out,
+  and scan shows the port as filtered. If you cannot reach
+  something, check your own rules too.
 
 See also: [[ports-and-services]], [[troubleshooting]]
