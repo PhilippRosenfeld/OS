@@ -288,7 +288,7 @@ def stop_netd(setup):
 
 @pytest.mark.parametrize("fault, message", [
     (go_offline, "wiki: host 'wiki' does not respond"),
-    (cut_the_cable, "wiki: cannot resolve 'wiki': DNS server 192.168.1.52 is not reachable"),
+    (cut_the_cable, "wiki: eth0 is down"),
     (block_outgoing, "wiki: connection to 'wiki' port 80 timed out"),
     (drop_incoming, "wiki: connection to 'wiki' port 80 timed out"),
     (reject_incoming, "wiki: port 80 on 'wiki' is closed"),
@@ -300,6 +300,22 @@ def test_a_wiki_that_cannot_be_reached_opens_no_window(setup, fault, message):
     fault(setup)
     assert message in setup.run("wiki")
     assert setup.screens.active is None and setup.ports.connections() == []
+
+
+def test_an_open_wiki_shows_no_page_while_the_interface_is_down(setup):
+    browser = Browser(setup)
+    browser.tab()  # marks the first link of the start page
+    eth0 = setup.hardware.motherboard.network_interfaces[0]
+
+    eth0.enabled = False
+    browser.window.update(0)
+    assert "Not reachable: eth0 is down." in browser.text and "Start with" not in browser.text
+    browser.enter()  # the marked link leads nowhere now
+    assert browser.page == "index"
+
+    eth0.enabled = True
+    browser.window.update(0)
+    assert "Start with" in browser.text and "Not reachable" not in browser.text
 
 
 def test_a_host_without_pages_serves_no_wiki(setup, tmp_path, monkeypatch):

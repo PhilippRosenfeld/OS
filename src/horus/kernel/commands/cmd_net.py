@@ -5,6 +5,7 @@ from horus.apps.wiki.window import WikiWindow
 from horus.apps.window_manager import show_app, show_window
 from horus.kernel.commands.command_parser import CommandArgumentParser, CommandParseError
 from horus.kernel.registry import command
+from horus.network.netd import link_down_reason
 
 WIKI_PORT = 80
 WIKI_HOST = "wiki"
@@ -39,6 +40,11 @@ def wiki(ctx, argv: list[str]) -> None:
         _wiki_parser.parse_args(argv)
     except CommandParseError as e:
         ctx.write_line(e.message or e.usage)
+        return
+
+    down = link_down_reason(ctx.hardware)
+    if down is not None:  # else the name lookup fails first and blames the DNS server
+        ctx.write_line(f"wiki: {down}")
         return
 
     reached = reach_service(ctx, WIKI_HOST, WIKI_PORT, prog="wiki")

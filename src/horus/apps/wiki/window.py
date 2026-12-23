@@ -9,6 +9,7 @@ from horus.apps.window import Window
 from horus.display.sprite_atlas import SpriteAtlas
 from horus.network.connection import Connection
 from horus.network.hosts import HostEntry
+from horus.network.netd import link_down_reason
 from horus.session.context import Context
 
 key = pyglet.window.key
@@ -105,6 +106,9 @@ class WikiWindow(Window):
         line, then its text; every line of the file wraps on its own, so its line breaks stay.
         And the pictures: for the first of the blank lines kept free for one, its file and
         how many lines it covers."""
+        down = link_down_reason(self.parent_ctx.hardware)
+        if down is not None:  # the pages come from another host
+            return [f"Not reachable: {down}."], {}
         if self.missing is not None:
             return [f"Not found: {self.missing}", "", "This wiki has no such page.", "Backspace goes back."], {}
         page = self.page
@@ -314,7 +318,7 @@ class WikiWindow(Window):
     def handle_enter(self) -> None:
         if self.typing:
             self.typing = False  # what was found stays in the list
-        elif self.link is not None:
+        elif self.link is not None and link_down_reason(self.parent_ctx.hardware) is None:
             self._follow()
         self.render()
 

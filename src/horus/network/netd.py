@@ -12,6 +12,15 @@ class Route:
     iface: NetworkInterface
     via: str | None  # the next hop's IP address, or None for a directly connected host
 
+def link_down_reason(hardware) -> str | None:
+    """"eth0 is down" while no interface is up -- nothing leaves this machine
+    then. None as soon as one is up."""
+    interfaces = hardware.motherboard.network_interfaces
+    if not interfaces or any(iface.enabled for iface in interfaces):
+        return None
+    return f"{', '.join(iface.name for iface in interfaces)} is down"
+
+
 class NetdError(Exception):
     """Base class for netd-related errors."""
 
