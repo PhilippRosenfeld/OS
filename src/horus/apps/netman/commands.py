@@ -627,7 +627,8 @@ def _transfer_file(ctx, argv, prog, source, target, upload):
             yield seconds / TRANSFER_STEPS, lambda percent=percent: _render_progress_bar(ctx, bar_row, percent)
         yield 0.0, save  # not reached after Ctrl+C
 
-    run_timed(ctx, transfer())
+    iface.start_transfer(upload)
+    run_timed(ctx, transfer(), finish=lambda: iface.end_transfer(upload))  # also after Ctrl+C
 
 
 def _fw_usage(ctx):

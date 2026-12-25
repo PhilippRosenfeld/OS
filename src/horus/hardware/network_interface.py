@@ -29,9 +29,36 @@ class NetworkInterface:
         self.packet_loss_percentage = packet_loss_percentage
         self.enabled = enabled
         self.latency_ms = latency_ms
-        self.load_down = load_down
-        self.load_up = load_up
+        self._load_down = load_down  # the background traffic, see load_down
+        self._load_up = load_up
         self.netmask_length = int(netmask_length)  # older saves stored it as a string
+        self._transfers = {False: 0, True: 0}  # running file transfers, by "is an upload"
+
+    # --- load: 0.0 (idle) to 1.0 (saturated) ---
+
+    @property
+    def load_down(self) -> float:
+        return 1.0 if self.enabled and self._transfers[False] else self._load_down
+
+    @load_down.setter
+    def load_down(self, load: float) -> None:
+        self._load_down = load
+
+    @property
+    def load_up(self) -> float:
+        return 1.0 if self.enabled and self._transfers[True] else self._load_up
+
+    @load_up.setter
+    def load_up(self, load: float) -> None:
+        self._load_up = load
+
+    def start_transfer(self, upload: bool) -> None:
+        """A file transfer takes all the link has in its direction until
+        end_transfer."""
+        self._transfers[upload] += 1
+
+    def end_transfer(self, upload: bool) -> None:
+        self._transfers[upload] = max(0, self._transfers[upload] - 1)
 
     def to_dict(self) -> dict:
         return {
@@ -45,8 +72,8 @@ class NetworkInterface:
             "packet_loss_percentage": self.packet_loss_percentage,
             "enabled": self.enabled,
             "latency_ms": self.latency_ms,
-            "load_down": self.load_down,
-            "load_up": self.load_up,
+            "load_down": self._load_down,
+            "load_up": self._load_up,
             "netmask_length": self.netmask_length,
         }
 

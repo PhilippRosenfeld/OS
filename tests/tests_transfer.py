@@ -449,3 +449,50 @@ def test_put_does_not_depend_on_the_local_disk(upload, clock):
     tick(clock)
 
     assert upload.remote.exists("/home/admin/report.txt")
+
+
+def eth0_of(shell):
+    return shell.setup.hardware.motherboard.network_interfaces[0]
+
+
+def test_a_download_shows_as_traffic_until_it_is_done(shell, clock):
+    iface = eth0_of(shell)
+
+    shell.type("get notes.txt")
+    assert (iface.load_down, iface.load_up) == (1.0, 0.0)
+    iface.load_down = 0.1  # the monitoring tick sets the background traffic meanwhile
+    assert iface.load_down == 1.0
+
+    tick(clock)
+    assert (iface.load_down, iface.load_up) == (0.1, 0.0)
+
+
+def test_an_upload_shows_as_upstream_traffic(upload, clock):
+    iface = eth0_of(upload)
+
+    upload.type("put report.txt")
+    assert (iface.load_down, iface.load_up) == (0.0, 1.0)
+
+    tick(clock)
+    assert (iface.load_down, iface.load_up) == (0.0, 0.0)
+
+
+@pytest.mark.parametrize("stop", [
+    lambda shell: shell.window.input._handle_key(pyglet.window.key.C, pyglet.window.key.MOD_CTRL),
+    lambda shell: shell.window.close(),
+], ids=["ctrl-c", "closed window"])
+def test_a_stopped_transfer_leaves_no_traffic_behind(shell, clock, stop):
+    shell.type("get notes.txt")
+    tick(clock, times=4)
+
+    stop(shell)
+
+    assert eth0_of(shell).load_down == 0.0
+
+
+def test_a_downed_interface_carries_no_transfer(shell, clock):
+    shell.type("get notes.txt")
+    eth0_of(shell).enabled = False
+    eth0_of(shell).load_down = 0.0
+
+    assert eth0_of(shell).load_down == 0.0
