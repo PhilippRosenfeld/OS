@@ -1,10 +1,22 @@
 Quick start
 
-Welcome aboard. Three steps to get going:
+Welcome aboard. These commands may be useful to you,
+so try them out:
 
-  1. Look around with ls and read a file with cat.
-  2. Open the hardware overview with sys.
-  3. Open the connection manager with netman and scan
-     a host to see what it offers.
+Look around
+  ls              shows what is in the current folder
+  cd <folder>     goes into a folder, cd .. goes back
+  cat <file>      shows what a file says
+
+Get help
+  man             lists every command
+  man <name>      explains one of them
+
+Check your machine
+  sys             opens the hardware overview, Esc closes it
+  ps              shows what is running
+
+If something does not work
+  err             shows the newest warnings and errors
 
 Next: [[kernel]], [[hardware]] and [[networking]].
