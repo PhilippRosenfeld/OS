@@ -1,24 +1,25 @@
 """The kinds of remote systems there are. A new one is a new RemoteProfile in
 PROFILES; a host picks its own by name (HostEntry.shell)."""
 
+from horus.apps.netman.command_help import command_with_help
 from horus.apps.netman.remote_shell import RemoteProfile
-from horus.kernel.registry import Registry, command
+from horus.kernel.registry import Registry
 from horus.network.hosts import DEFAULT_SHELL, HostEntry
 
 unix_commands = Registry()
 
 
-@command("hostname", help_text="Show the name of this host", target=unix_commands)
+@command_with_help("hostname", "Show the name of this host", target=unix_commands)
 def hostname(ctx, argv):
     ctx.write_line(ctx.remote_host.name)
 
 
-@command("whoami", help_text="Show the user you are logged in as", target=unix_commands)
+@command_with_help("whoami", "Show the user you are logged in as", target=unix_commands)
 def whoami(ctx, argv):
     ctx.write_line(ctx.effective_user)
 
 
-@command("pwd", help_text="Show the current directory", target=unix_commands)
+@command_with_help("pwd", "Show the current directory", target=unix_commands)
 def pwd(ctx, argv):
     ctx.write_line(ctx.cwd)
 

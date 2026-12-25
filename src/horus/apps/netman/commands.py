@@ -1,14 +1,16 @@
+import argparse
 import ipaddress
 import random
 from dataclasses import dataclass
 
+from horus.apps.netman.command_help import argument, command_with_help
 from horus.apps.netman.remote_profiles import profile_for, unix_commands
 from horus.apps.netman.remote_shell import RemoteShellWindow
 from horus.apps.window_manager import show_window
 from horus.filesystem.disk_usage import free_kb
 from horus.filesystem.node import NodeType
 from horus.filesystem.permissions import AccessDeniedError
-from horus.kernel.registry import Registry, command
+from horus.kernel.registry import Registry
 from horus.network.address import is_valid_ip
 from horus.network.hosts import FIREWALL_DIRECTIONS, FirewallRule, HostError
 from horus.network.listener import ANY_ADDRESS
@@ -40,12 +42,12 @@ REMOTE_LATENCY_MS = (30, 150)   # ... and of one behind the gateway
 TRANSFER_MIN_S = 1.0
 TRANSFER_STEPS = 10
 
-@command("status", help_text="Show the network interfaces", target=netman_commands)
+@command_with_help("status", "Show the network interfaces", target=netman_commands)
 def status(ctx, argv):
     for iface in ctx.hardware.motherboard.network_interfaces:
         ctx.write_line(f"{iface.name}  {iface.ip_address}  {'UP' if iface.enabled else 'DOWN'}")
 
-@command("iface", help_text="Show the network interface details", target=netman_commands)
+@command_with_help("iface", "Show the network interface details", target=netman_commands, arguments=[argument("interface", "name of the interface, e.g. eth0")])
 def iface(ctx, argv):
     if len(argv) < 1:
         ctx.write_line("Usage: iface <interface_name>")
@@ -76,7 +78,7 @@ def iface(ctx, argv):
     for listener in bound:
         ctx.write_line(f" {listener.protocol:<6} {listener.port:<7} {_port_state(listener, iface, ctx.netd):<9} {listener.service}")
 
-@command("up", help_text="Bring up the specified network interface", target=netman_commands)
+@command_with_help("up", "Bring up the specified network interface", target=netman_commands, arguments=[argument("interface", "name of the interface, e.g. eth0")])
 def up(ctx, argv):
     if len(argv) < 1:
         ctx.write_line("Usage: up <interface_name>")
@@ -85,7 +87,7 @@ def up(ctx, argv):
     if iface is not None:
         ctx.write_line(f"Interface '{iface.name}' is now UP.")
 
-@command("down", help_text="Bring down the specified network interface", target=netman_commands)
+@command_with_help("down", "Bring down the specified network interface", target=netman_commands, arguments=[argument("interface", "name of the interface, e.g. eth0")])
 def down(ctx, argv):
     if len(argv) < 1:
         ctx.write_line("Usage: down <interface_name>")
@@ -94,7 +96,7 @@ def down(ctx, argv):
     if iface is not None:
         ctx.write_line(f"Interface '{iface.name}' is now DOWN.")
 
-@command("set-ip", help_text="Set the IP address of the specified network interface", target=netman_commands)
+@command_with_help("set-ip", "Set the IP address of the specified network interface", target=netman_commands, arguments=[argument("interface", "name of the interface, e.g. eth0"), argument("ip_address", "its new address")])
 def set_ip(ctx, argv):
     if len(argv) < 2:
         ctx.write_line("Usage: set-ip <interface_name> <ip_address>")
@@ -103,7 +105,7 @@ def set_ip(ctx, argv):
     if iface is not None:
         ctx.write_line(f"Interface '{iface.name}' IP address set to {iface.ip_address}.")
         
-@command("set-gw", help_text="Set the default gateway for outgoing connections", target=netman_commands)
+@command_with_help("set-gw", "Set the default gateway for outgoing connections", target=netman_commands, arguments=[argument("gateway_ip", "address of the gateway, in a local network")])
 def set_gw(ctx, argv):
     if len(argv) != 1:
         ctx.write_line("Usage: set-gw <gateway_ip>")
@@ -112,7 +114,7 @@ def set_gw(ctx, argv):
     if gateway is not None:
         ctx.write_line(f"Default gateway set to {gateway}.")
 
-@command("set-mask", help_text="Set the netmask (prefix length) of the specified network interface", target=netman_commands)
+@command_with_help("set-mask", "Set the netmask (prefix length) of the specified network interface", target=netman_commands, arguments=[argument("interface", "name of the interface, e.g. eth0"), argument("prefix_length", "0 to 32, e.g. 24")])
 def set_mask(ctx, argv):
     if len(argv) != 2:
         ctx.write_line("Usage: set-mask <interface_name> <prefix_length>")
@@ -126,7 +128,7 @@ def set_mask(ctx, argv):
         ctx.write_line(f"Warning: gateway {gateway} is no longer in any local network -- "
                        "everything outside is unreachable.")
         
-@command("set-dns", help_text="Set the DNS server for hostname resolution", target=netman_commands)
+@command_with_help("set-dns", "Set the DNS server for hostname resolution", target=netman_commands, arguments=[argument("host_or_ip", "name or IP address of the DNS server")])
 def set_dns(ctx, argv):
     if len(argv) != 1:
         ctx.write_line("Usage: set-dns <host_or_ip>")
@@ -135,7 +137,7 @@ def set_dns(ctx, argv):
     if dns_server is not None:
         ctx.write_line(f"DNS server set to {dns_server}.")
 
-@command("speed", help_text="Set the speed of the specified network interface", target=netman_commands)
+@command_with_help("speed", "Set the speed of the specified network interface", target=netman_commands, arguments=[argument("interface", "name of the interface, e.g. eth0"), argument("down_mbps", "download speed in Mbit/s"), argument("up_mbps", "upload speed in Mbit/s")])
 def speed(ctx, argv):
     if len(argv) < 3:
         ctx.write_line("Usage: speed <interface_name> <down_mbps> <up_mbps>")
@@ -149,8 +151,8 @@ def speed(ctx, argv):
     if iface is not None:
         ctx.write_line(f"Interface '{iface.name}' speed set to {down_mbps}/{up_mbps} Mbps (down/up).")
 
-@command("ports", help_text="List the open ports and their processes, with -a also the connections",
-         target=netman_commands)
+@command_with_help("ports", "List the open ports and their processes, with -a also the connections",
+                   target=netman_commands, arguments=[argument("-a", "also list the connections", action="store_true")])
 def ports(ctx, argv):
     if argv not in ([], ["-a"]):
         ctx.write_line("Usage: ports [-a]")
@@ -161,7 +163,7 @@ def ports(ctx, argv):
     for line in lines:
         ctx.write_line(line)
 
-@command("hosts", help_text="List the known hosts, or the services of one", target=netman_commands)
+@command_with_help("hosts", "List the known hosts, or the services of one", target=netman_commands, arguments=[argument("name_or_ip", "show the services of this host", nargs="?")])
 def hosts(ctx, argv):
     if len(argv) > 1:
         ctx.write_line("Usage: hosts [name_or_ip]")
@@ -179,7 +181,7 @@ def hosts(ctx, argv):
     for line in host_services_lines(host):
         ctx.write_line(line)
 
-@command("ping", help_text="Ping a host to check its reachability", target=netman_commands)
+@command_with_help("ping", "Ping a host to check its reachability", target=netman_commands, arguments=[argument("hostname_or_ip", "name or IP address of the host"), argument("count", "number of packets (default 4, at most 20)", nargs="?")])
 def ping(ctx, argv):
     if len(argv) < 1 or len(argv) > 2 or (len(argv) == 2 and not argv[1].isdigit()):
         ctx.write_line("Usage: ping <hostname_or_ip> [count]")
@@ -234,7 +236,7 @@ def ping(ctx, argv):
 
     run_timed(ctx, packets(), finish=statistics)
     
-@command("route", help_text="Show the routing table, or the route to a host", target=netman_commands)
+@command_with_help("route", "Show the routing table, or the route to a host", target=netman_commands, arguments=[argument("hostname_or_ip", "show the route to this host", nargs="?")])
 def route(ctx, argv):
     if len(argv) > 1:
         ctx.write_line("Usage: route [hostname_or_ip]")
@@ -267,7 +269,7 @@ def route(ctx, argv):
     else:
         ctx.write_line(f"{target} [{ip_address}] via {path.via} dev {path.iface.name}{suffix}")
         
-@command("traceroute", help_text="Trace the route to a host, hop by hop", target=netman_commands)
+@command_with_help("traceroute", "Trace the route to a host, hop by hop", target=netman_commands, arguments=[argument("hostname_or_ip", "name or IP address of the host")])
 def traceroute(ctx, argv):
     if len(argv) != 1:
         ctx.write_line("Usage: traceroute <hostname_or_ip>")
@@ -313,7 +315,7 @@ def traceroute(ctx, argv):
 
     run_timed(ctx, hops(), finish=finish)
 
-@command("host-add", help_text="Add a host entry to the host table", target=netman_commands)
+@command_with_help("host-add", "Add a host entry to the host table", target=netman_commands, arguments=[argument("hostname", "name of the new host"), argument("ip_address", "its address")])
 def host_add(ctx, argv):
     if len(argv) != 2:
         ctx.write_line("Usage: host-add <hostname> <ip_address>")
@@ -336,7 +338,7 @@ def host_add(ctx, argv):
     ctx.write_line(f"Host '{hostname}' added with IP {ip_address}.")
     _save(ctx)
         
-@command("host-del", help_text="Remove a host entry from the host table", target=netman_commands)
+@command_with_help("host-del", "Remove a host entry from the host table", target=netman_commands, arguments=[argument("hostname", "the host to remove")])
 def host_del(ctx, argv):
     if len(argv) != 1:
         ctx.write_line("Usage: host-del <hostname>")
@@ -363,7 +365,7 @@ def host_del(ctx, argv):
     ctx.write_line(f"Host '{hostname}' removed.")
     _save(ctx)
 
-@command("scan", help_text="Scan a host for open ports", target=netman_commands)
+@command_with_help("scan", "Scan a host for open ports", target=netman_commands, arguments=[argument("name_or_ip", "name or IP address of the host")])
 def scan(ctx, argv):
     if len(argv) != 1:
         ctx.write_line("Usage: scan <name_or_ip>")
@@ -447,7 +449,7 @@ def reach_service(ctx, target, port, prog):
         return None
     return entry, ip_address, source_ip, next(s for s in entry.services if s.protocol == "tcp" and s.port == port)
 
-@command("connect", help_text="Open a remote shell on a host", target=netman_commands)
+@command_with_help("connect", "Open a remote shell on a host", target=netman_commands, arguments=[argument("host", "[user@]host to log in to"), argument("port", "its ssh port (default 22)", nargs="?")])
 def connect(ctx, argv):
     if len(argv) not in (1, 2):
         ctx.write_line("Usage: connect [user@]<host> [port]")
@@ -483,7 +485,7 @@ def connect(ctx, argv):
     ctx.write_line(f"Password for {user}@{host}:")
     ctx.request_input(login, masked=True)
 
-@command("nslookup", help_text="Resolve a hostname to an IP address or vice versa", target=netman_commands)
+@command_with_help("nslookup", "Resolve a hostname to an IP address or vice versa", target=netman_commands, arguments=[argument("hostname_or_ip", "name or IP address of the host")])
 def nslookup(ctx, argv):
     if len(argv) != 1:
         ctx.write_line("Usage: nslookup <hostname_or_ip>")
@@ -512,7 +514,13 @@ def nslookup(ctx, argv):
     ctx.write_line(f"Server:  {server_line}")
     ctx.write_line(f"{target} has name {answer}" if is_valid_ip(target) else f"{target} has address {answer}")
     
-@command("fw", help_text="Manage this machine's firewall", target=netman_commands)
+@command_with_help("fw", "Manage this machine's firewall", target=netman_commands,
+                   usage="fw [-h] list | add ... | del <id>", formatter_class=argparse.RawDescriptionHelpFormatter,
+                   epilog='''commands:
+  fw list                                          show the rules
+  fw add allow|deny in|out tcp|udp <port> [host]   add a rule
+  fw add allow|deny in|out icmp [host]             add a rule for ping
+  fw del <id>                                      remove a rule''')
 def fw(ctx, argv):
     if ctx.netd is None:
         ctx.write_line(str(NetdNotRunningError()))
@@ -526,12 +534,12 @@ def fw(ctx, argv):
     else:
         _fw_usage(ctx)
 
-@command("get", help_text="Download a file from the host", target=unix_commands)
+@command_with_help("get", "Download a file from the host", target=unix_commands, arguments=[argument("-f", "overwrite an existing file", action="store_true"), argument("file", "the file to copy"), argument("destination", "where to put it (default: the current directory)", nargs="?")])
 def get(ctx, argv):
     _transfer_file(ctx, argv, "get", source=ctx, target=ctx.local_ctx, upload=False)
 
 
-@command("put", help_text="Upload a file to the host", target=unix_commands)
+@command_with_help("put", "Upload a file to the host", target=unix_commands, arguments=[argument("-f", "overwrite an existing file", action="store_true"), argument("file", "the file to copy"), argument("destination", "where to put it (default: the current directory)", nargs="?")])
 def put(ctx, argv):
     _transfer_file(ctx, argv, "put", source=ctx.local_ctx, target=ctx, upload=True)
 

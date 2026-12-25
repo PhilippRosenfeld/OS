@@ -1,6 +1,7 @@
 import pytest
 
 from horus.apps.netman.commands import LOCAL_LATENCY_MS, REMOTE_LATENCY_MS, netman_commands
+from horus.apps.netman.remote_profiles import unix_commands
 from horus.display.screen_buffer import ScreenBuffer
 from horus.events.bus import EventBus
 from horus.hardware.spec import HardwareSpec
@@ -914,3 +915,28 @@ def test_a_filtered_port_takes_a_timeout_longer_to_show(pinger, monkeypatch):
     shield(hosts, ("deny", 22))
     run("scan server.local")
     assert delays == [pytest.approx(open_22 + commands.SCAN_TIMEOUT_S), pytest.approx(open_80)]
+
+
+# --- help ---
+
+ALL_COMMANDS = ([(netman_commands, name) for name in netman_commands.names()]
+                + [(unix_commands, name) for name in ("get", "put", "hostname", "whoami", "pwd")])
+
+
+@pytest.mark.parametrize("flag", ["-h", "--help"])
+@pytest.mark.parametrize("commands, name", ALL_COMMANDS, ids=[name for _, name in ALL_COMMANDS])
+def test_every_command_explains_itself(commands, name, flag):
+    buffer = ScreenBuffer(100, 30)
+    ctx = Context(session_id="s", user="root", cwd="/", screen=buffer)  # nothing else: help needs no system
+
+    Kernel(registry=commands, bus=EventBus()).execute(f"{name} {flag}", ctx)
+
+    out = full_text(buffer)
+    assert out.startswith(f"usage: {name}") and commands.help_text(name).split()[0] in out
+
+
+def test_asking_for_help_changes_nothing(netman):
+    run, hardware, _ = netman
+
+    assert "usage: down" in run("down eth0 -h")
+    assert eth0(hardware).enabled
