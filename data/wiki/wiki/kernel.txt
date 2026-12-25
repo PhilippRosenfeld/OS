@@ -23,14 +23,12 @@ Common error messages
   collected by err, the newest first.
 
 Services
-  The system runs small programs in the background, so called daemons. 
-  These are used to control different parts of the system, such as 
-  network or hardware. start -l lists them and whether
-  they run; start <name> starts one that has stopped. If
-  a part of the machine stops working, it may be because of a missing
-  service.
-  A few are vital, as they control crucial system functions, ending them 
-  will crash the system, which is rarely what you want.
+  The system runs small programs in the background, services so called 
+  daemons. These are used to control different parts of the system,
+  such as the network or hardware. If a part of the machine stops working,
+  it may be because of a missing service. A few are vital, as they 
+  control crucial system functions, ending them will crash the system,
+  which is rarely what you want.
 
 For further information about parts of the kernel, go on reading:
   [[shell]]        typing commands, history, completion
