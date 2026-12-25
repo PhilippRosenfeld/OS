@@ -1,5 +1,5 @@
 from horus.filesystem.backend.memory import InMemoryVFS
-from horus.filesystem.disk_usage import drive_used_kb, ensure_mount_points, used_kb_by_mount_point
+from horus.filesystem.disk_usage import drive_used_kb, ensure_mount_points, free_kb, used_kb_by_mount_point
 from horus.hardware.storage import Storage
 
 
@@ -69,3 +69,14 @@ def test_drive_used_kb_keeps_drive_order_and_reports_unmounted_drives_as_empty()
 def test_missing_mount_directory_and_missing_fs_count_as_empty():
     assert used_kb_by_mount_point(InMemoryVFS(), ["/mnt/nowhere"]) == {"/mnt/nowhere": 0.0}
     assert drive_used_kb(None, [make_drive("Root", "/")]) == [0.0]
+
+
+def test_free_kb_is_that_of_the_deepest_mount_holding_the_path():
+    drives = [make_drive("Root", "/"), make_drive("M.1", "/mnt/m1"), make_drive("Spare", None)]
+    fs = InMemoryVFS()
+    ensure_mount_points(fs, drives)
+    fs.write_file("/a.bin", "x" * 512 * 1024, user="root")
+
+    assert free_kb(fs, drives, "/b.bin") == 512
+    assert free_kb(fs, drives, "/mnt/m1/b.bin") == 1024
+    assert free_kb(fs, drives[1:], "/b.bin") is None  # no mounted drive holds it

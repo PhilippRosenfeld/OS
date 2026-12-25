@@ -54,6 +54,18 @@ def drive_used_kb(fs: VFS | None, drives) -> list[float]:
     return [usage[_normalize(d.mount_point)] if d.mount_point is not None else 0.0 for d in drives]
 
 
+def free_kb(fs: VFS, drives, path: str) -> float | None:
+    """KB still free on the drive `path` lies on -- None if no mounted drive
+    holds it."""
+    mounted = [d for d in drives if d.mount_point is not None]
+    holding = [d for d in mounted if _is_under(path, _normalize(d.mount_point))]
+    if not holding:
+        return None
+    drive = max(holding, key=lambda d: len(_normalize(d.mount_point)))  # the deepest mount wins
+    used = used_kb_by_mount_point(fs, [d.mount_point for d in mounted])
+    return drive.size - used[_normalize(drive.mount_point)]
+
+
 def ensure_mount_points(fs: VFS, drives, user: str = "root") -> None:
     """Creates every drive's mount point directory (and any missing parent,
     e.g. /mnt) in the VFS if it doesn't exist yet -- also for an existing

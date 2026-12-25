@@ -404,3 +404,48 @@ def test_ctrl_c_stops_an_upload_and_leaves_no_file(upload, clock):
 
     assert not upload.remote.exists("/home/admin/report.txt") and not upload.window.input.busy
 
+
+
+# --- free disk space and traffic ---
+
+def fill_the_disk(shell):
+    for drive in shell.setup.hardware.installed_storage():
+        drive.size = 0
+
+
+def test_get_fails_without_free_disk_space(shell, clock):
+    fill_the_disk(shell)
+
+    shell.type("get notes.txt")
+
+    assert "get: not enough free disk space for '/work/notes.txt'" in shell.text
+    assert not clock and not shell.window.input.busy and not shell.local.exists("/work/notes.txt")
+
+
+def test_a_file_of_the_same_size_can_be_replaced_on_a_full_disk(shell, clock):
+    shell.local.write_file("/work/notes.txt", "x" * len("remote notes"), user="root")
+    fill_the_disk(shell)
+
+    shell.type("get -f notes.txt")
+    tick(clock)
+
+    assert shell.local.read_file("/work/notes.txt", user="root") == "remote notes"
+
+
+def test_a_disk_filled_up_during_the_transfer_takes_no_file(shell, clock):
+    shell.type("get notes.txt")
+    tick(clock, times=4)
+    fill_the_disk(shell)
+    tick(clock)
+
+    assert "not enough free disk space" in shell.text and "Downloaded" not in shell.text
+    assert not shell.local.exists("/work/notes.txt") and not shell.window.input.busy
+
+
+def test_put_does_not_depend_on_the_local_disk(upload, clock):
+    fill_the_disk(upload)
+
+    upload.type("put report.txt")
+    tick(clock)
+
+    assert upload.remote.exists("/home/admin/report.txt")

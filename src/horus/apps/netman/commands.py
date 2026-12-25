@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from horus.apps.netman.remote_profiles import profile_for, unix_commands
 from horus.apps.netman.remote_shell import RemoteShellWindow
 from horus.apps.window_manager import show_window
+from horus.filesystem.disk_usage import free_kb
 from horus.filesystem.node import NodeType
 from horus.filesystem.permissions import AccessDeniedError
 from horus.kernel.registry import Registry, command
@@ -567,12 +568,23 @@ def _transfer_file(ctx, argv, prog, source, target, upload):
         ctx.write_line(f"{prog}: '{destination}' already exists (use -f to overwrite)")
         return True
 
+    def out_of_space() -> bool:
+        if upload or target.hardware is None:  # a host's filesystem has no drives to fill up
+            return False
+        free = free_kb(target.fs, target.hardware.installed_storage(), destination)
+        replaced = target.fs.get_meta(destination).size if target.fs.exists(destination) else 0
+        needed = len(content) - replaced  # other writes may have overfilled the drive already
+        if free is None or needed <= 0 or needed / 1024 <= free:
+            return False
+        ctx.write_line(f"{prog}: not enough free disk space for '{destination}'")
+        return True
+
     if is_directory(destination):
         destination = target.resolve_path(f"{destination}/{name}")
     if is_directory(destination):
         ctx.write_line(f"{prog}: '{destination}' is a directory")
         return
-    if in_the_way():
+    if in_the_way() or out_of_space():
         return
 
     if ctx.netd is None or not ctx.netd.is_running():
@@ -593,7 +605,7 @@ def _transfer_file(ctx, argv, prog, source, target, upload):
     seconds = max(TRANSFER_MIN_S, path.latency_ms / 1000 + len(content) * 8 / (speed * 1_000_000))
 
     def save() -> None:
-        if in_the_way():  # created while the transfer was running
+        if in_the_way() or out_of_space():  # created or filled up while the transfer was running
             return
         try:
             target.fs.write_file(destination, content, user=target.effective_user)
