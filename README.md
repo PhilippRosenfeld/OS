@@ -13,7 +13,7 @@ uv run horus
 
 ## Status
 
-Early development, working towards `v0.4.0`. See the [Releases](../../releases) page for changelogs.
+Early development, working towards `v0.5.0`. See the [Releases](../../releases) page for changelogs.
 
 ## Roadmap
 
