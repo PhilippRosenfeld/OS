@@ -1,11 +1,11 @@
-"""cd, mkdir, rm, chmod and ls -R -- run against SQLiteVFS, the backend the
+"""cd, mkdir, rm, chmod, touch and ls -R -- run against SQLiteVFS, the backend the
 game itself uses."""
 import pytest
 
 from horus.display.screen_buffer import ScreenBuffer
 from horus.filesystem.backend.memory import InMemoryVFS
 from horus.filesystem.backend.sqlite import SQLiteVFS
-from horus.kernel.commands.cmd_fs import cd, chmod, ls, mkdir, rm
+from horus.kernel.commands.cmd_fs import cd, chmod, ls, mkdir, rm, touch
 from horus.session.context import Context
 
 
@@ -194,3 +194,32 @@ def test_ls_in_a_deleted_directory_reports_it(shell):
     run, ctx, _ = shell
     ctx.cwd = "/home/gone"
     assert "ls: File not found" in run(ls)
+
+
+# --- touch ---
+
+def test_touch_creates_an_empty_file(shell):
+    run, _, fs = shell
+    assert run(touch, "new.txt").strip() == ""
+    assert fs.read_file("/home/new.txt", user="root") == ""
+
+
+def test_touch_keeps_the_content_of_an_existing_file(shell):
+    run, _, fs = shell
+    fs.write_file("/home/notes.txt", "hi", user="root")
+    run(touch, "notes.txt")
+    assert fs.read_file("/home/notes.txt", user="root") == "hi"
+
+
+def test_touch_without_write_permission_is_refused(shell):
+    run, ctx, fs = shell
+    as_user(ctx, "user1")
+    assert "touch: new.txt: Permission denied" in run(touch, "new.txt")
+    assert not fs.exists("/home/new.txt")
+
+
+@pytest.mark.parametrize("path", ["missing/new.txt", "notes.txt/new.txt"])
+def test_touch_outside_a_directory_is_reported(shell, path):
+    run, _, fs = shell
+    fs.write_file("/home/notes.txt", "hi", user="root")
+    assert f"touch: {path}: No such file or directory" in run(touch, path)

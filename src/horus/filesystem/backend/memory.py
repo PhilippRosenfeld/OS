@@ -1,3 +1,4 @@
+from datetime import datetime
 from pathlib import Path
 
 from horus.filesystem.cipher import decrypt_bytes, encrypt_bytes
@@ -233,3 +234,11 @@ class InMemoryVFS(VFS):
         node.content = content
         parent.children[new_name] = node
         return new_path
+
+    def touch(self, path: str, user: str) -> None:
+        node = self._walk(path)
+        if node is None:
+            self.write_file(path, "", user)
+            return
+        require_write(node.meta, user, path)
+        node.meta.modified_at = datetime.now()

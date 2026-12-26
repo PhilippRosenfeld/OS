@@ -331,3 +331,20 @@ class SQLiteVFS(VFS):
         )
         self._conn.commit()
         return new_path
+    
+    def touch(self, path: str, user: str) -> None:
+        """Creates an empty file at `path` (or updates its mtime if it exists).
+        If the file is protected or immutable, the user must have the
+        appropriate role"""
+        row = self._fetch(path)
+        now = self._now()
+        if row is None:
+            self.write_file(path, "", user)
+            return
+        node = self._row_to_node(row)
+        require_write(node, user, path)
+        self._conn.execute(
+            "UPDATE nodes SET modified_at = ? WHERE path = ?",
+            (now, path),
+        )
+        self._conn.commit()

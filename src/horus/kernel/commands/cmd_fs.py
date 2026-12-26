@@ -196,6 +196,11 @@ def _build_decrypt_parser() -> CommandArgumentParser:
                          help="Must match the method the file was encrypted with (default: xor)")
     return parser
 
+def _build_touch_parser() -> CommandArgumentParser:
+    parser = CommandArgumentParser(prog="touch", add_help=True, description="Create an empty file or update its mtime")
+    parser.add_argument("path")
+    return parser
+
 _ls_parser = _build_ls_parser()
 _cd_parser = _build_cd_parser()
 _mkdir_parser = _build_mkdir_parser()
@@ -205,6 +210,7 @@ _chattr_parser = _build_chattr_parser()
 _cat_parser = _build_cat_parser()
 _encrypt_parser = _build_encrypt_parser()
 _decrypt_parser = _build_decrypt_parser()
+_touch_parser = _build_touch_parser()
 
 # Fixed column widths for 'ls -m', so C:/M: line up regardless of owner,
 # type or size -- _format_size() never gets wider than _SIZE_WIDTH.
@@ -509,3 +515,21 @@ def decrypt(ctx, argv: list[str]) -> None:
         ctx.write_line(f"Decrypted: {args.path} -> {new_path.rsplit('/', 1)[-1]}")
 
     _run_with_progress_bar(ctx, "crypt", _reveal_decrypt_result, 0.5)
+    
+@command("touch", help_text="Create an empty file or update its mtime", category="filesystem")
+def touch(ctx, argv: list[str]) -> None:
+    try:
+        args = _touch_parser.parse_args(argv)
+    except CommandParseError as e:
+        ctx.write_line(e.message or e.usage)
+        return
+
+    try:
+        path = ctx.resolve_path(args.path)
+        ctx.fs.touch(path, user=ctx.effective_user)
+    except (FileNotFoundError, NotADirectoryError):
+        ctx.write_line(f"touch: {args.path}: No such file or directory")
+        return
+    except AccessDeniedError:
+        ctx.write_line(f"touch: {args.path}: Permission denied")
+        return

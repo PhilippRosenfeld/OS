@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 from horus.filesystem.backend.memory import InMemoryVFS
@@ -735,3 +737,23 @@ def test_nothing_can_be_created_inside_a_file(backend, tmp_path):
     assert not fs.exists("/file.txt/sub") and not fs.exists("/file.txt/other")
     if backend == "sqlite":
         fs.close()
+
+
+# --- touch (both backends) ---
+
+def test_touch_creates_a_file_and_later_only_updates_its_time(fs):
+    fs.touch("/a.txt", user="root")
+    assert fs.read_file("/a.txt", user="root") == ""
+    fs.write_file("/a.txt", "hi", user="root")
+    before = fs.get_meta("/a.txt").modified_at
+    time.sleep(1.05 if isinstance(fs, SQLiteVFS) else 0.05)  # SQLite stores whole seconds
+    fs.touch("/a.txt", user="root")
+    assert fs.get_meta("/a.txt").modified_at > before
+    assert fs.read_file("/a.txt", user="root") == "hi"
+
+
+def test_touch_respects_the_immutable_flag(fs):
+    fs.touch("/a.txt", user="root")
+    fs.set_attributes("/a.txt", user="root", immutable=True)
+    with pytest.raises(AccessDeniedError):
+        fs.touch("/a.txt", user="root")

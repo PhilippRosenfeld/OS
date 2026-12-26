@@ -43,6 +43,7 @@ _share_file_command("chmod", "Change file/directory permissions")
 _share_file_command("chattr", "Toggle protected/hidden/immutable flags")
 _share_file_command("encrypt", "Encrypt a file")
 _share_file_command("decrypt", "Decrypt a file")
+_share_file_command("touch", "Create an empty file or update its mtime")
 
 
 PROFILES: dict[str, RemoteProfile] = {

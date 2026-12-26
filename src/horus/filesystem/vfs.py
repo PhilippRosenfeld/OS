@@ -83,3 +83,10 @@ class VFS(ABC):
         method fails exactly like the wrong key (cipher.WrongKeyError).
         Returns the new (original) path. See encrypt_file() for `role`."""
         pass
+    
+    @abstractmethod
+    def touch(self, path: str, user: str) -> None:
+        """Creates an empty file at `path` (or updates its mtime if it exists).
+        If the file is protected or immutable, the user must have the
+        appropriate role"""
+        pass
