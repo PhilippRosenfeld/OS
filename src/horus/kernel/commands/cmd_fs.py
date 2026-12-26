@@ -10,7 +10,7 @@ from horus.filesystem.cipher import WrongKeyError
 from horus.filesystem.disk_usage import drive_of, free_kb
 from horus.filesystem.file_types import FILE_TYPES
 from horus.filesystem.node import DirectoryNotEmptyError, NodeType, ProtectedFileError
-from horus.filesystem.permissions import AccessDeniedError, permissions_to_octal
+from horus.filesystem.permissions import AccessDeniedError, can_write, permissions_to_octal
 from horus.kernel.commands.command_parser import CommandArgumentParser, CommandParseError
 from horus.kernel.registry import command
 from horus.processes.process import process as Process
@@ -163,6 +163,8 @@ def _build_mkdir_parser() -> CommandArgumentParser:
 def _build_rm_parser() -> CommandArgumentParser:
     parser = CommandArgumentParser(prog="rm", add_help=True, description="Remove a file or directory")
     parser.add_argument("path", nargs=1)
+    parser.add_argument("-r", "--recursive", action="store_true", help="Remove a directory with everything in it")
+    parser.add_argument("-f", "--force", action="store_true", help="Do not report a missing file")
     return parser
 
 def _build_chmod_parser() -> CommandArgumentParser:
@@ -358,18 +360,55 @@ def rm(ctx, argv: list[str]) -> None:
         return
 
     path = ctx.resolve_path(args.path[0])
-    
+
+    if args.recursive and _is_directory(ctx.fs, path):
+        _remove_directory(ctx, args.path[0], path)
+        return
+
     try:
         ctx.fs.remove(path, user=ctx.effective_user)
         ctx.write_line(f"Removed: {args.path[0]}")
     except FileNotFoundError:
-        ctx.write_line(f"rm: cannot remove '{args.path[0]}': No such file or directory")
+        if not args.force:
+            ctx.write_line(f"rm: cannot remove '{args.path[0]}': No such file or directory")
     except DirectoryNotEmptyError:
-        ctx.write_line(f"rm: cannot remove '{args.path[0]}': Directory not empty")
+        ctx.write_line(f"rm: cannot remove '{args.path[0]}': Directory not empty (use -r)")
     except ProtectedFileError:
         ctx.write_line(f"rm: cannot remove '{args.path[0]}': File is protected")
     except AccessDeniedError:
         ctx.write_line(f"rm: cannot remove '{args.path[0]}': Permission denied")
+
+
+def _remove_directory(ctx, shown: str, path: str) -> None:
+    """rm -r on the directory `path`, which the user typed as `shown`."""
+    if shown.rstrip("/").rsplit("/", 1)[-1] in (".", ".."):
+        ctx.write_line(f"rm: refusing to remove '{shown}'")
+        return
+    if path == "/" or _holds_mount_point(ctx, path):
+        ctx.write_line(f"rm: cannot remove '{shown}': Device or resource busy")
+        return
+
+    if _remove_tree(ctx, path):
+        ctx.write_line(f"Removed: {shown}")
+    while not ctx.fs.exists(ctx.cwd):  # never stay in a directory that is gone
+        ctx.cwd = ctx.cwd.rsplit("/", 1)[0] or "/"
+
+
+def _remove_tree(ctx, path: str) -> bool:
+    """Removes `path` and everything in it. What may not be changed is reported
+    and stays, a directory with all its content; so do the directories above.
+    True if nothing stayed."""
+    if not can_write(ctx.fs.get_meta(path), ctx.effective_user):
+        ctx.write_line(f"rm: cannot remove '{path}': Permission denied")
+        return False
+
+    complete = True
+    if _is_directory(ctx.fs, path):
+        for node in ctx.fs.list_dir(path, show_all=True, recursive=False):
+            complete = _remove_tree(ctx, f"{path}/{node.name}") and complete
+    if complete:
+        ctx.fs.remove(path, user=ctx.effective_user)
+    return complete
 
 
 @command("chmod", help_text="Change file/directory permissions", category="filesystem")

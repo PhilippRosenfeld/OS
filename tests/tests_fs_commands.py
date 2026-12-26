@@ -619,3 +619,85 @@ def test_cp_by_a_user_owns_the_copy_but_keeps_a_protection(folder):
     copy = fs.get_meta("/home/own/docs")
     assert (copy.owner, copy.protected) == ("user1", True)
     assert fs.read_file("/home/own/docs/sub/deep.txt", user="user1") == "deep"
+
+
+# --- rm -r ---
+
+def names(fs, path="/home"):
+    return sorted(node.name for node in fs.list_dir(path, show_all=True, recursive=True))
+
+
+def test_rm_r_removes_a_directory_with_everything_in_it(folder):
+    run, _, fs = folder
+    assert "Removed: docs" in run(rm, "-r", "docs")
+    assert names(fs) == ["a.txt"]
+
+
+def test_rm_r_works_on_a_file_too(folder):
+    run, _, fs = folder
+    assert "Removed: a.txt" in run(rm, "-r", "a.txt")
+    assert not fs.exists("/home/a.txt")
+
+
+def test_rm_without_r_keeps_a_filled_directory_and_names_the_option(folder):
+    run, _, fs = folder
+    assert "Directory not empty (use -r)" in run(rm, "docs")
+    assert fs.exists("/home/docs/sub/deep.txt")
+
+
+def test_rm_f_is_quiet_about_a_missing_file(folder):
+    run, _, fs = folder
+    assert run(rm, "-f", "nope").strip() == ""
+    assert run(rm, "-rf", "nope").strip() == ""
+    assert "No such file or directory" in run(rm, "-r", "nope")
+
+
+def test_rm_r_keeps_what_may_not_be_removed_and_the_way_to_it(folder):
+    run, ctx, fs = folder
+    fs.set_owner("/home/docs", "user1")
+    fs.set_owner("/home/docs/sub", "user1")
+    fs.set_owner("/home/docs/x.txt", "user1")
+    as_user(ctx, "user1")
+    output = run(rm, "-rf", "docs")
+    assert "rm: cannot remove '/home/docs/sub/deep.txt': Permission denied" in output
+    assert "Removed:" not in output
+    assert fs.exists("/home/docs/sub/deep.txt")
+    assert not fs.exists("/home/docs/x.txt")  # the rest is gone
+
+
+def test_rm_r_leaves_the_content_of_an_immutable_directory(folder):
+    run, _, fs = folder
+    fs.set_attributes("/home/docs/sub", user="root", immutable=True)
+    assert "cannot remove '/home/docs/sub': Permission denied" in run(rm, "-rf", "docs")
+    assert fs.exists("/home/docs/sub/deep.txt")
+    assert not fs.exists("/home/docs/x.txt")
+
+
+@pytest.mark.parametrize("path,message", [
+    (".", "rm: refusing to remove '.'"),
+    ("..", "rm: refusing to remove '..'"),
+    ("docs/..", "rm: refusing to remove 'docs/..'"),
+    ("/", "rm: cannot remove '/': Device or resource busy"),
+])
+@pytest.mark.parametrize("remote", [False, True])
+def test_rm_r_refuses_to_remove_too_much(folder, path, message, remote):
+    run, ctx, fs = folder
+    if remote:
+        ctx.remote_host = SimpleNamespace(name="server")
+    before = names(fs, "/")
+    assert message in run(rm, "-rf", path)
+    assert names(fs, "/") == before
+
+
+@pytest.mark.parametrize("path", ["/mnt", "/mnt/m1"])
+def test_rm_r_leaves_mount_points_alone(drives, path):
+    run, _, fs = drives
+    assert f"rm: cannot remove '{path}': Device or resource busy" in run(rm, "-r", path)
+    assert fs.exists("/mnt/m1")
+
+
+def test_rm_r_of_the_current_directory_goes_up(folder):
+    run, ctx, fs = folder
+    ctx.cwd = "/home/docs/sub"
+    run(rm, "-r", "/home/docs")
+    assert ctx.cwd == "/home"
