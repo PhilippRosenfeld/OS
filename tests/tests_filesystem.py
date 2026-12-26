@@ -7,7 +7,7 @@ from horus.filesystem.backend.sqlite import SQLiteVFS
 from horus.filesystem.cipher import WrongKeyError
 from horus.filesystem.node import NodeType
 from horus.filesystem.path_utils import resolve_path
-from horus.filesystem.permissions import AccessDeniedError
+from horus.filesystem.permissions import AccessDeniedError, octal_to_permissions, permissions_to_octal
 from horus.session.user import UserRole
 
 ROOT = "root"
@@ -757,3 +757,8 @@ def test_touch_respects_the_immutable_flag(fs):
     fs.set_attributes("/a.txt", user="root", immutable=True)
     with pytest.raises(AccessDeniedError):
         fs.touch("/a.txt", user="root")
+
+
+@pytest.mark.parametrize("mode", ["000", "754", "640", "777"])
+def test_permissions_to_octal_reverses_octal_to_permissions(mode):
+    assert permissions_to_octal(octal_to_permissions(mode)) == mode

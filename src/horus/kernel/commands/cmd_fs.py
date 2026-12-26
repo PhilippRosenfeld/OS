@@ -7,9 +7,10 @@ from sqlite3 import NotSupportedError
 import pyglet
 
 from horus.filesystem.cipher import WrongKeyError
+from horus.filesystem.disk_usage import free_kb
 from horus.filesystem.file_types import FILE_TYPES
 from horus.filesystem.node import DirectoryNotEmptyError, NodeType, ProtectedFileError
-from horus.filesystem.permissions import AccessDeniedError
+from horus.filesystem.permissions import AccessDeniedError, permissions_to_octal
 from horus.kernel.commands.command_parser import CommandArgumentParser, CommandParseError
 from horus.kernel.registry import command
 from horus.processes.process import process as Process
@@ -201,6 +202,14 @@ def _build_touch_parser() -> CommandArgumentParser:
     parser.add_argument("path")
     return parser
 
+def _build_cp_parser() -> CommandArgumentParser:
+    parser = CommandArgumentParser(prog="cp", add_help=True, description="Copy a file or directory")
+    parser.add_argument("source")
+    parser.add_argument("destination")
+    parser.add_argument("-r", "--recursive", action="store_true", help="Recursively copy directories")
+    parser.add_argument("-f", "--force", action="store_true", help="Overwrite existing files without prompting")
+    return parser
+
 _ls_parser = _build_ls_parser()
 _cd_parser = _build_cd_parser()
 _mkdir_parser = _build_mkdir_parser()
@@ -211,6 +220,7 @@ _cat_parser = _build_cat_parser()
 _encrypt_parser = _build_encrypt_parser()
 _decrypt_parser = _build_decrypt_parser()
 _touch_parser = _build_touch_parser()
+_cp_parser = _build_cp_parser()
 
 # Fixed column widths for 'ls -m', so C:/M: line up regardless of owner,
 # type or size -- _format_size() never gets wider than _SIZE_WIDTH.
@@ -533,3 +543,156 @@ def touch(ctx, argv: list[str]) -> None:
     except AccessDeniedError:
         ctx.write_line(f"touch: {args.path}: Permission denied")
         return
+    
+@command("cp", help_text="Copy a file or directory", category="filesystem")
+def cp(ctx, argv: list[str]) -> None:
+    try:
+        args = _cp_parser.parse_args(argv)
+    except CommandParseError as e:
+        ctx.write_line(e.message or e.usage)
+        return
+
+    source = ctx.resolve_path(args.source)
+    destination = ctx.resolve_path(args.destination)
+
+    if _is_directory(ctx.fs, source):
+        if not args.recursive:
+            ctx.write_line(f"cp: {args.source}: Is a directory (use -r)")
+            return
+        _copy_directory(ctx, args, source, destination)
+        return
+    try:
+        content = ctx.fs.read_file(source, user=ctx.effective_user)
+    except FileNotFoundError:
+        ctx.write_line(f"cp: {args.source}: No such file or directory")
+        return
+    except AccessDeniedError:
+        ctx.write_line(f"cp: {args.source}: Permission denied")
+        return
+
+    if _is_directory(ctx.fs, destination):
+        destination = ctx.resolve_path(f"{destination}/{source.rsplit('/', 1)[-1]}")
+    if _is_directory(ctx.fs, destination):
+        ctx.write_line(f"cp: {args.destination}: Is a directory")
+        return
+    if destination == source:
+        ctx.write_line(f"cp: {args.source}: Source and destination are the same")
+        return
+    if ctx.fs.exists(destination) and not args.force:
+        ctx.write_line(f"cp: {args.destination}: File already exists (use -f to overwrite)")
+        return
+    if not _has_space(ctx, destination, len(content)):
+        ctx.write_line(f"cp: {args.destination}: No space left on device")
+        return
+
+    new = not ctx.fs.exists(destination)  # an overwritten file keeps its own attributes
+    try:
+        ctx.fs.write_file(destination, content, user=ctx.effective_user)
+    except (FileNotFoundError, NotADirectoryError):
+        ctx.write_line(f"cp: {args.destination}: No such file or directory")
+    except AccessDeniedError:
+        ctx.write_line(f"cp: {args.destination}: Permission denied")
+    else:
+        if new:
+            _copy_attributes(ctx, source, destination)
+        ctx.write_line(f"Copied: {args.source} -> {destination}")
+    
+    
+def _is_directory(fs, path: str) -> bool:
+    return fs.exists(path) and fs.get_meta(path).type == NodeType.DIRECTORY
+    
+def _has_room(ctx, path: str, needed: int) -> bool:
+    """Whether `needed` more bytes fit on the drive `path` lies on."""
+    if ctx.remote_host is not None or ctx.hardware is None or needed <= 0:  # a host has no drives to fill up
+        return True
+    free = free_kb(ctx.fs, ctx.hardware.installed_storage(), path)
+    return free is None or needed / 1024 <= free
+
+
+def _has_space(ctx, destination: str, size: int) -> bool:
+    """Like _has_room, for a file of `size` bytes that may replace one."""
+    replaced = ctx.fs.get_meta(destination).size if ctx.fs.exists(destination) else 0
+    return _has_room(ctx, destination, size - replaced)
+
+
+def _copy_attributes(ctx, source: str, target: str) -> None:
+    """Gives the new copy `target` the permissions and flags of `source`. The
+    flags come last: a protected entry would no longer take the permissions."""
+    meta = ctx.fs.get_meta(source)
+    ctx.fs.chmod(target, mode=permissions_to_octal(meta.permissions), user=ctx.effective_user)
+    ctx.fs.set_attributes(target, user=ctx.effective_user, hidden=meta.hidden,
+                          protected=meta.protected, immutable=meta.immutable)
+
+
+def _copy_into(ctx, source: str, target: str, force: bool) -> str | None:
+    """Copies one file of a tree; returns what went wrong, if anything."""
+    if _is_directory(ctx.fs, target):
+        return f"{target}: Is a directory"
+    if ctx.fs.exists(target) and not force:
+        return f"{target}: File already exists (use -f to overwrite)"
+    try:
+        content = ctx.fs.read_file(source, user=ctx.effective_user)
+    except AccessDeniedError:
+        return f"{source}: Permission denied"
+    new = not ctx.fs.exists(target)
+    try:
+        ctx.fs.write_file(target, content, user=ctx.effective_user)
+    except AccessDeniedError:
+        return f"{target}: Permission denied"
+    if new:
+        _copy_attributes(ctx, source, target)
+    return None
+
+
+def _copy_tree(ctx, source: str, destination: str, force: bool) -> bool:
+    """Copies the directory `source` to `destination`, merging with what is
+    already there. What can't be copied is reported and skipped -- True if
+    nothing was."""
+    new = not ctx.fs.exists(destination)
+    if new:
+        try:
+            ctx.fs.mkdir(destination, user=ctx.effective_user)
+        except AccessDeniedError:
+            ctx.write_line(f"cp: {destination}: Permission denied")
+            return False
+
+    complete = True
+    for node in ctx.fs.list_dir(source, show_all=True, recursive=False):
+        child, target = f"{source}/{node.name}", f"{destination}/{node.name}"
+        if node.type != NodeType.DIRECTORY:
+            problem = _copy_into(ctx, child, target, force)
+        elif ctx.fs.exists(target) and not _is_directory(ctx.fs, target):
+            problem = f"{target}: Not a directory"
+        else:
+            complete = _copy_tree(ctx, child, target, force) and complete
+            continue
+        if problem is not None:
+            ctx.write_line(f"cp: {problem}")
+            complete = False
+    if new:  # only now: a read-only or flagged directory would refuse its content
+        _copy_attributes(ctx, source, destination)
+    return complete
+
+
+def _copy_directory(ctx, args, source: str, destination: str) -> None:
+    """cp -r: into `destination` if that is a directory, else to that name."""
+    if _is_directory(ctx.fs, destination):
+        destination = ctx.resolve_path(f"{destination}/{source.rsplit('/', 1)[-1]}")
+    if destination == source:
+        ctx.write_line(f"cp: {args.source}: Source and destination are the same")
+        return
+    if destination.startswith(source.rstrip("/") + "/"):
+        ctx.write_line(f"cp: {args.source}: Cannot copy a directory into itself")
+        return
+    if ctx.fs.exists(destination) and not _is_directory(ctx.fs, destination):
+        ctx.write_line(f"cp: {args.destination}: Not a directory")
+        return
+    if not _has_room(ctx, destination, ctx.fs.get_meta(source).size):
+        ctx.write_line(f"cp: {args.destination}: No space left on device")
+        return
+
+    try:
+        if _copy_tree(ctx, source, destination, args.force):
+            ctx.write_line(f"Copied: {args.source} -> {destination}")
+    except (FileNotFoundError, NotADirectoryError):
+        ctx.write_line(f"cp: {args.destination}: No such file or directory")

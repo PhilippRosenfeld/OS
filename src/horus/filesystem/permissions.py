@@ -68,6 +68,11 @@ def require_metadata_change(node: Node, user: str, path: str) -> None:
     if not can_change_metadata(node, user):
         raise AccessDeniedError(path, "change attributes of")
 
+def permissions_to_octal(permissions: str) -> str:
+    """The reverse of octal_to_permissions ('rwxr-xr--' -> '754')."""
+    return "".join(str(sum(bit for bit, char in zip((4, 2, 1), permissions[start:start + 3]) if char != "-"))
+                   for start in (0, 3, 6))
+
 def octal_to_permissions(mode: str) -> str:
     """Converts a 3-digit octal mode string ('754') into the 9-char
     rwx representation stored on Node.permissions ('rwxr-xr--')."""

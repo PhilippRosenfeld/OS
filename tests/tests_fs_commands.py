@@ -1,11 +1,14 @@
-"""cd, mkdir, rm, chmod, touch and ls -R -- run against SQLiteVFS, the backend the
+"""cd, mkdir, rm, chmod, touch, cp and ls -R -- run against SQLiteVFS, the backend the
 game itself uses."""
+from types import SimpleNamespace
+
 import pytest
 
 from horus.display.screen_buffer import ScreenBuffer
 from horus.filesystem.backend.memory import InMemoryVFS
 from horus.filesystem.backend.sqlite import SQLiteVFS
-from horus.kernel.commands.cmd_fs import cd, chmod, ls, mkdir, rm, touch
+from horus.filesystem.node import NodeType
+from horus.kernel.commands.cmd_fs import cd, chmod, cp, ls, mkdir, rm, touch
 from horus.session.context import Context
 
 
@@ -223,3 +226,294 @@ def test_touch_outside_a_directory_is_reported(shell, path):
     run, _, fs = shell
     fs.write_file("/home/notes.txt", "hi", user="root")
     assert f"touch: {path}: No such file or directory" in run(touch, path)
+
+
+# --- cp ---
+
+@pytest.fixture
+def files(shell):
+    """`shell` with /home/a.txt and an empty directory /home/docs."""
+    _, _, fs = shell
+    fs.write_file("/home/a.txt", "hello", user="root")
+    fs.mkdir("/home/docs", user="root")
+    return shell
+
+
+def test_cp_copies_a_file_and_keeps_the_source(files):
+    run, _, fs = files
+    assert "Copied: a.txt -> /home/b.txt" in run(cp, "a.txt", "b.txt")
+    assert fs.read_file("/home/b.txt", user="root") == "hello"
+    assert fs.read_file("/home/a.txt", user="root") == "hello"
+
+
+def test_cp_into_a_directory_keeps_the_name(files):
+    run, ctx, fs = files
+    run(cp, "a.txt", "docs")
+    assert fs.read_file("/home/docs/a.txt", user="root") == "hello"
+    fs.write_file("/home/docs/b.txt", "there", user="root")
+    run(cp, "docs/b.txt", ".")
+    assert fs.read_file("/home/b.txt", user="root") == "there"
+
+
+@pytest.mark.parametrize("destination", ["b.txt", "docs"])
+def test_cp_overwrites_only_with_force(files, destination):
+    run, _, fs = files
+    target = "/home/b.txt" if destination == "b.txt" else "/home/docs/a.txt"
+    fs.write_file(target, "old", user="root")
+    assert "File already exists (use -f to overwrite)" in run(cp, "a.txt", destination)
+    assert fs.read_file(target, user="root") == "old"
+    run(cp, "-f", "a.txt", destination)
+    assert fs.read_file(target, user="root") == "hello"
+
+
+@pytest.mark.parametrize("destination", ["a.txt", "."])
+def test_cp_onto_itself_is_refused(files, destination):
+    run, _, fs = files
+    assert "Source and destination are the same" in run(cp, "-f", "a.txt", destination)
+    assert fs.read_file("/home/a.txt", user="root") == "hello"
+
+
+@pytest.mark.parametrize("source,message", [
+    ("nope", "cp: nope: No such file or directory"),
+    ("docs", "cp: docs: Is a directory"),
+])
+def test_cp_needs_a_file_as_source(files, source, message):
+    run, _, fs = files
+    assert message in run(cp, source, "b.txt")
+    assert not fs.exists("/home/b.txt")
+
+
+def test_cp_does_not_replace_a_directory_of_the_same_name(files):
+    run, _, fs = files
+    fs.mkdir("/home/docs/a.txt", user="root")
+    assert "cp: docs: Is a directory" in run(cp, "-f", "a.txt", "docs")
+    assert fs.get_meta("/home/docs/a.txt").type == NodeType.DIRECTORY
+
+
+@pytest.mark.parametrize("destination", ["missing/b.txt", "a.txt/b.txt"])
+def test_cp_to_a_missing_directory_is_reported(files, destination):
+    run, _, _ = files
+    assert f"cp: {destination}: No such file or directory" in run(cp, "a.txt", destination)
+
+
+def test_cp_needs_permission_to_read_the_source(files):
+    run, ctx, fs = files
+    fs.chmod("/home/a.txt", mode="700", user="root")
+    as_user(ctx, "user1")
+    assert "cp: a.txt: Permission denied" in run(cp, "a.txt", "b.txt")
+    assert not fs.exists("/home/b.txt")
+
+
+def test_cp_needs_permission_to_write_the_destination(files):
+    run, ctx, fs = files
+    as_user(ctx, "user1")
+    assert "cp: b.txt: Permission denied" in run(cp, "a.txt", "b.txt")
+    assert not fs.exists("/home/b.txt")
+
+
+def one_small_drive():
+    """Hardware with a single drive of 1 KB, mounted at /."""
+    drive = SimpleNamespace(mount_point="/", size=1)
+    return SimpleNamespace(installed_storage=lambda: [drive])
+
+
+def test_cp_refuses_to_overfill_a_drive(files):
+    run, ctx, fs = files
+    ctx.hardware = one_small_drive()
+    fs.write_file("/home/big.txt", "x" * 800, user="root")
+    assert "cp: copy.txt: No space left on device" in run(cp, "big.txt", "copy.txt")
+    assert not fs.exists("/home/copy.txt")
+
+
+def test_cp_may_overwrite_a_file_of_the_same_size_on_a_full_drive(files):
+    run, ctx, fs = files
+    ctx.hardware = one_small_drive()
+    fs.write_file("/home/big.txt", "x" * 800, user="root")
+    fs.write_file("/home/copy.txt", "y" * 800, user="root")
+    run(cp, "-f", "big.txt", "copy.txt")
+    assert fs.read_file("/home/copy.txt", user="root") == "x" * 800
+
+
+def test_cp_on_a_remote_host_ignores_the_own_drives(files):
+    run, ctx, fs = files
+    ctx.hardware = one_small_drive()
+    ctx.remote_host = SimpleNamespace(name="server")
+    fs.write_file("/home/big.txt", "x" * 800, user="root")
+    run(cp, "big.txt", "copy.txt")
+    assert fs.exists("/home/copy.txt")
+
+
+# --- cp -r ---
+
+@pytest.fixture
+def folder(files):
+    """`files` with a filled /home/docs: a file, a hidden one and two
+    subdirectories, one of them empty."""
+    _, _, fs = files
+    fs.mkdir("/home/docs/sub", user="root")
+    fs.mkdir("/home/docs/empty", user="root")
+    fs.write_file("/home/docs/x.txt", "x", user="root")
+    fs.write_file("/home/docs/.secret", "s", user="root")
+    fs.set_attributes("/home/docs/.secret", user="root", hidden=True)
+    fs.write_file("/home/docs/sub/deep.txt", "deep", user="root")
+    return files
+
+
+def test_cp_needs_r_for_a_directory(folder):
+    run, _, fs = folder
+    assert "cp: docs: Is a directory (use -r)" in run(cp, "docs", "backup")
+    assert not fs.exists("/home/backup")
+
+
+def test_cp_r_copies_a_whole_tree(folder):
+    run, _, fs = folder
+    assert "Copied: docs -> /home/backup" in run(cp, "-r", "docs", "backup")
+    for path, content in [("x.txt", "x"), (".secret", "s"), ("sub/deep.txt", "deep")]:
+        assert fs.read_file(f"/home/backup/{path}", user="root") == content
+        assert fs.read_file(f"/home/docs/{path}", user="root") == content
+    assert fs.get_file_type("/home/backup/empty") == ".dir"
+
+
+def test_cp_r_into_an_existing_directory_keeps_the_name(folder):
+    run, _, fs = folder
+    fs.mkdir("/home/backup", user="root")
+    run(cp, "-r", "docs", "backup")
+    assert fs.read_file("/home/backup/docs/sub/deep.txt", user="root") == "deep"
+    assert not fs.exists("/home/backup/x.txt")
+
+
+def test_cp_r_merges_and_overwrites_only_with_force(folder):
+    run, _, fs = folder
+    fs.mkdir("/home/backup", user="root")
+    fs.mkdir("/home/backup/docs", user="root")
+    fs.write_file("/home/backup/docs/x.txt", "old", user="root")
+    fs.write_file("/home/backup/docs/own.txt", "own", user="root")
+
+    output = run(cp, "-r", "docs", "backup")
+    assert "/home/backup/docs/x.txt: File already exists (use -f to overwrite)" in output
+    assert "Copied:" not in output
+    assert fs.read_file("/home/backup/docs/x.txt", user="root") == "old"
+    assert fs.read_file("/home/backup/docs/sub/deep.txt", user="root") == "deep"  # the rest was copied
+
+    assert "Copied:" in run(cp, "-rf", "docs", "backup")
+    assert fs.read_file("/home/backup/docs/x.txt", user="root") == "x"
+    assert fs.read_file("/home/backup/docs/own.txt", user="root") == "own"
+
+
+@pytest.mark.parametrize("source,destination,message", [
+    ("docs", "docs", "Cannot copy a directory into itself"),
+    ("docs", "docs/sub/copy", "Cannot copy a directory into itself"),
+    ("docs", ".", "Source and destination are the same"),
+    ("/", "copy", "Cannot copy a directory into itself"),
+    ("docs", "a.txt", "cp: a.txt: Not a directory"),
+    ("docs", "missing/copy", "cp: missing/copy: No such file or directory"),
+])
+def test_cp_r_reports_what_it_cannot_do(folder, source, destination, message):
+    run, _, fs = folder
+    before = [node.name for node in fs.list_dir("/home", show_all=True, recursive=True)]
+    assert message in run(cp, "-r", "-f", source, destination)
+    assert [node.name for node in fs.list_dir("/home", show_all=True, recursive=True)] == before
+
+
+def test_cp_r_does_not_mix_up_files_and_directories(folder):
+    run, _, fs = folder
+    fs.mkdir("/home/backup", user="root")
+    fs.mkdir("/home/backup/docs", user="root")
+    fs.write_file("/home/backup/docs/sub", "a file", user="root")
+    fs.mkdir("/home/backup/docs/x.txt", user="root")
+    output = run(cp, "-rf", "docs", "backup")
+    assert "/home/backup/docs/sub: Not a directory" in output
+    assert "/home/backup/docs/x.txt: Is a directory" in output
+    assert fs.read_file("/home/backup/docs/sub", user="root") == "a file"
+    assert fs.read_file("/home/backup/docs/.secret", user="root") == "s"
+
+
+def test_cp_r_skips_what_may_not_be_read(folder):
+    run, ctx, fs = folder
+    fs.chmod("/home/docs/x.txt", mode="700", user="root")
+    fs.mkdir("/home/own", user="root")
+    fs.set_owner("/home/own", "user1")
+    as_user(ctx, "user1")
+    output = run(cp, "-r", "docs", "own")
+    assert "cp: /home/docs/x.txt: Permission denied" in output
+    assert "Copied:" not in output
+    assert not fs.exists("/home/own/docs/x.txt")
+    assert fs.read_file("/home/own/docs/sub/deep.txt", user="root") == "deep"
+
+
+def test_cp_r_needs_permission_to_write_the_destination(folder):
+    run, ctx, fs = folder
+    as_user(ctx, "user1")
+    assert "cp: /home/backup: Permission denied" in run(cp, "-r", "docs", "backup")
+    assert not fs.exists("/home/backup")
+
+
+def test_cp_r_checks_the_space_for_the_whole_tree_first(folder):
+    run, ctx, fs = folder
+    ctx.hardware = one_small_drive()
+    for name in ("one.txt", "two.txt"):  # each would fit on its own
+        fs.write_file(f"/home/docs/sub/{name}", "x" * 600, user="root")
+    assert "cp: backup: No space left on device" in run(cp, "-r", "docs", "backup")
+    assert not fs.exists("/home/backup")
+
+
+# --- cp keeps permissions and flags ---
+
+def attributes(fs, path):
+    meta = fs.get_meta(path)
+    return meta.permissions, meta.hidden, meta.protected, meta.immutable
+
+
+def flag_all(fs, path):
+    fs.chmod(path, mode="540", user="root")
+    fs.set_attributes(path, user="root", hidden=True, protected=True, immutable=True)
+
+
+FLAGGED = ("r-xr-----", True, True, True)
+
+
+def test_cp_gives_the_copy_the_permissions_and_flags(files):
+    run, _, fs = files
+    flag_all(fs, "/home/a.txt")
+    assert "Copied:" in run(cp, "a.txt", "b.txt")
+    assert attributes(fs, "/home/b.txt") == FLAGGED
+
+
+def test_cp_onto_an_existing_file_keeps_the_attributes_of_that_file(files):
+    run, _, fs = files
+    fs.write_file("/home/b.txt", "old", user="root")
+    fs.chmod("/home/a.txt", mode="700", user="root")
+    run(cp, "-f", "a.txt", "b.txt")
+    assert attributes(fs, "/home/b.txt") == ("rwxr-xr-x", False, False, False)
+
+
+def test_cp_r_gives_every_new_copy_the_permissions_and_flags(folder):
+    run, _, fs = folder
+    for path in ("/home/docs/x.txt", "/home/docs/sub/deep.txt", "/home/docs/sub", "/home/docs"):
+        flag_all(fs, path)
+    assert "Copied:" in run(cp, "-r", "docs", "backup")
+    for path in ("x.txt", "sub/deep.txt", "sub"):
+        assert attributes(fs, f"/home/backup/{path}") == FLAGGED
+    assert attributes(fs, "/home/backup") == FLAGGED
+    assert fs.read_file("/home/backup/sub/deep.txt", user="root") == "deep"
+
+
+def test_cp_r_leaves_the_attributes_of_existing_directories(folder):
+    run, _, fs = folder
+    fs.mkdir("/home/backup", user="root")
+    fs.mkdir("/home/backup/docs", user="root")
+    fs.chmod("/home/docs", mode="700", user="root")
+    run(cp, "-r", "docs", "backup")
+    assert attributes(fs, "/home/backup/docs") == ("rwxr-xr-x", False, False, False)
+
+
+def test_cp_by_a_user_owns_the_copy_but_keeps_a_protection(folder):
+    run, ctx, fs = folder
+    fs.set_attributes("/home/docs", user="root", protected=True)
+    fs.mkdir("/home/own", user="root")
+    fs.set_owner("/home/own", "user1")
+    as_user(ctx, "user1")
+    assert "Copied:" in run(cp, "-r", "docs", "own")
+    copy = fs.get_meta("/home/own/docs")
+    assert (copy.owner, copy.protected) == ("user1", True)
+    assert fs.read_file("/home/own/docs/sub/deep.txt", user="user1") == "deep"
