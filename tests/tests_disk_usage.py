@@ -1,5 +1,7 @@
+from types import SimpleNamespace
+
 from horus.filesystem.backend.memory import InMemoryVFS
-from horus.filesystem.disk_usage import drive_used_kb, ensure_mount_points, free_kb, used_kb_by_mount_point
+from horus.filesystem.disk_usage import drive_of, drive_used_kb, ensure_mount_points, free_kb, used_kb_by_mount_point
 from horus.hardware.storage import Storage
 
 
@@ -80,3 +82,11 @@ def test_free_kb_is_that_of_the_deepest_mount_holding_the_path():
     assert free_kb(fs, drives, "/b.bin") == 512
     assert free_kb(fs, drives, "/mnt/m1/b.bin") == 1024
     assert free_kb(fs, drives[1:], "/b.bin") is None  # no mounted drive holds it
+
+
+def test_drive_of_takes_the_deepest_mount_and_knows_when_there_is_none():
+    root, extra = SimpleNamespace(mount_point="/"), SimpleNamespace(mount_point="/mnt/m1")
+    unmounted = SimpleNamespace(mount_point=None)
+    assert drive_of([root, extra], "/mnt/m1/a.txt") is extra
+    assert drive_of([root, extra], "/mnt/m10/a.txt") is root
+    assert drive_of([extra, unmounted], "/home/a.txt") is None

@@ -45,6 +45,7 @@ _share_file_command("encrypt", "Encrypt a file")
 _share_file_command("decrypt", "Decrypt a file")
 _share_file_command("touch", "Create an empty file or update its mtime")
 _share_file_command("cp", "Copy a file or directory")
+_share_file_command("mv", "Move or rename a file or directory")
 
 
 PROFILES: dict[str, RemoteProfile] = {

@@ -759,6 +759,78 @@ def test_touch_respects_the_immutable_flag(fs):
         fs.touch("/a.txt", user="root")
 
 
+# --- move (both backends) ---
+
+@pytest.fixture
+def tree(fs):
+    """/docs with a nested file, and /docs_2, whose name starts the same way."""
+    for path in ("/docs", "/docs/sub", "/docs_2"):
+        fs.mkdir(path, user="root")
+    fs.write_file("/docs/sub/deep.txt", "deep", user="root")
+    fs.write_file("/docs_2/keep.txt", "keep", user="root")
+    fs.write_file("/a.txt", "hello", user="root")
+    return fs
+
+
+def test_move_renames_a_file_and_keeps_its_metadata(tree):
+    tree.chmod("/a.txt", mode="640", user="root")
+    tree.set_attributes("/a.txt", user="root", hidden=True, protected=True)
+    tree.set_owner("/a.txt", "user1")
+    tree.move("/a.txt", "/docs/b.txt", user="root")
+    assert not tree.exists("/a.txt")
+    assert tree.read_file("/docs/b.txt", user="root") == "hello"
+    meta = tree.get_meta("/docs/b.txt")
+    assert (meta.name, meta.owner, meta.permissions, meta.hidden, meta.protected) == (
+        "b.txt", "user1", "rw-r-----", True, True)
+
+
+def test_move_takes_everything_inside_a_directory_along(tree):
+    tree.move("/docs", "/papers", user="root")
+    assert not tree.exists("/docs") and not tree.exists("/docs/sub/deep.txt")
+    assert tree.read_file("/papers/sub/deep.txt", user="root") == "deep"
+    assert [node.name for node in tree.list_dir("/papers/sub", show_all=True)] == ["deep.txt"]
+    assert tree.read_file("/docs_2/keep.txt", user="root") == "keep"
+
+
+def test_move_replaces_a_file(tree):
+    tree.write_file("/old.txt", "old", user="root")
+    tree.move("/a.txt", "/old.txt", user="root")
+    assert tree.read_file("/old.txt", user="root") == "hello"
+    assert not tree.exists("/a.txt")
+
+
+@pytest.mark.parametrize("source,destination", [
+    ("/a.txt", "/docs"), ("/docs", "/a.txt"), ("/docs_2", "/docs"),
+])
+def test_move_replaces_only_a_file_with_a_file(tree, source, destination):
+    with pytest.raises(FileExistsError):
+        tree.move(source, destination, user="root")
+    assert tree.exists(source) and tree.exists("/docs/sub/deep.txt")
+
+
+@pytest.mark.parametrize("destination", ["/docs", "/docs/sub/docs"])
+def test_move_of_a_directory_into_itself_is_refused(tree, destination):
+    with pytest.raises(ValueError):
+        tree.move("/docs", destination, user="root")
+    assert tree.read_file("/docs/sub/deep.txt", user="root") == "deep"
+
+
+@pytest.mark.parametrize("source,destination", [("/nope", "/b.txt"), ("/a.txt", "/missing/a.txt")])
+def test_move_needs_a_source_and_a_target_directory(tree, source, destination):
+    with pytest.raises(FileNotFoundError):
+        tree.move(source, destination, user="root")
+    assert tree.exists("/a.txt")
+
+
+def test_move_needs_write_permission(tree):
+    with pytest.raises(AccessDeniedError):
+        tree.move("/a.txt", "/b.txt", user="user1")
+    tree.set_attributes("/a.txt", user="root", immutable=True)
+    with pytest.raises(AccessDeniedError):
+        tree.move("/a.txt", "/b.txt", user="root")
+    assert tree.exists("/a.txt") and not tree.exists("/b.txt")
+
+
 @pytest.mark.parametrize("mode", ["000", "754", "640", "777"])
 def test_permissions_to_octal_reverses_octal_to_permissions(mode):
     assert permissions_to_octal(octal_to_permissions(mode)) == mode

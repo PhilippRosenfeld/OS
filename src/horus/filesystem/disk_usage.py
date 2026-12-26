@@ -80,3 +80,7 @@ def ensure_mount_points(fs: VFS, drives, user: str = "root") -> None:
             path += "/" + part
             if not fs.exists(path):
                 fs.mkdir(path, user=user)
+
+def drive_of(drives, path: str):
+    holding = [d for d in drives if d.mount_point is not None and _is_under(path, _normalize(d.mount_point))]
+    return max(holding, key=lambda d: len(_normalize(d.mount_point)), default=None)  # the deepest mount wins

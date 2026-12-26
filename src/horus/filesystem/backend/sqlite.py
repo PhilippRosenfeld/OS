@@ -348,3 +348,36 @@ class SQLiteVFS(VFS):
             (now, path),
         )
         self._conn.commit()
+        
+    def move(self, source: str, destination: str, user: str) -> None:
+        row = self._fetch(source)
+        if row is None:
+            raise FileNotFoundError(source)
+        if destination == source or destination.startswith(source.rstrip("/") + "/"):
+            raise ValueError(f"cannot move '{source}' into itself")
+        require_write(self._row_to_node(row), user, source)
+        
+        parent_path = self._parent_path(destination)
+        parent_row = self ._fetch_parent_dir(parent_path)
+        existing = self._fetch(destination)
+        if existing is not None and "directory" in (existing["type"], row["type"]):
+            raise FileExistsError(destination)
+        require_write(self._row_to_node(existing if existing is not None else parent_row), user, destination)
+        
+        name = destination.rsplit("/", 1)[-1]
+        below = source + "/"
+        rest = len(source) + 1 #sql substring counts from 1
+        with self._conn:
+            self._conn.execute("DELETE FROM nodes WHERE path = ?", (destination,))
+            self._conn.execute(
+                "UPDATE nodes SET path = ?, parent_path = ?, name = ? WHERE path = ?",
+                (destination, parent_path, name, source),
+            )
+            self._conn.execute(  # everything inside a moved directory
+                "UPDATE nodes SET path = ? || substr(path, ?), parent_path = ? || substr(parent_path, ?) "
+                "WHERE substr(path, 1, ?) = ?",
+                (destination, rest, destination, rest, len(below), below),
+        )
+        
+        
+        

@@ -7,7 +7,7 @@ from sqlite3 import NotSupportedError
 import pyglet
 
 from horus.filesystem.cipher import WrongKeyError
-from horus.filesystem.disk_usage import free_kb
+from horus.filesystem.disk_usage import drive_of, free_kb
 from horus.filesystem.file_types import FILE_TYPES
 from horus.filesystem.node import DirectoryNotEmptyError, NodeType, ProtectedFileError
 from horus.filesystem.permissions import AccessDeniedError, permissions_to_octal
@@ -210,6 +210,13 @@ def _build_cp_parser() -> CommandArgumentParser:
     parser.add_argument("-f", "--force", action="store_true", help="Overwrite existing files without prompting")
     return parser
 
+def _build_mv_parser() -> CommandArgumentParser:
+    parser = CommandArgumentParser(prog="mv", add_help=True, description="Move or rename a file or directory")
+    parser.add_argument("source")
+    parser.add_argument("destination")
+    parser.add_argument("-f", "--force", action="store_true", help="Overwrite an existing file")
+    return parser
+
 _ls_parser = _build_ls_parser()
 _cd_parser = _build_cd_parser()
 _mkdir_parser = _build_mkdir_parser()
@@ -221,6 +228,7 @@ _encrypt_parser = _build_encrypt_parser()
 _decrypt_parser = _build_decrypt_parser()
 _touch_parser = _build_touch_parser()
 _cp_parser = _build_cp_parser()
+_mv_parser = _build_mv_parser()
 
 # Fixed column widths for 'ls -m', so C:/M: line up regardless of owner,
 # type or size -- _format_size() never gets wider than _SIZE_WIDTH.
@@ -696,3 +704,64 @@ def _copy_directory(ctx, args, source: str, destination: str) -> None:
             ctx.write_line(f"Copied: {args.source} -> {destination}")
     except (FileNotFoundError, NotADirectoryError):
         ctx.write_line(f"cp: {args.destination}: No such file or directory")
+
+def _same_drive(ctx, source: str, destination: str) -> bool:
+    if ctx.hardware is None:
+        return True
+    drives = ctx.hardware.installed_storage()
+    return drive_of(drives, source) is drive_of(drives, destination)
+
+
+def _holds_mount_point(ctx, path: str) -> bool:
+    """Whether `path` is a drive's mount point or has one somewhere inside."""
+    if ctx.remote_host is not None or ctx.hardware is None:
+        return False
+    return any(d.mount_point == path or (d.mount_point or "").startswith(path + "/")
+               for d in ctx.hardware.installed_storage())
+    
+@command("mv", help_text="Move or rename a file or directory", category="filesystem")
+def mv(ctx, argv: list[str]) -> None:
+    try:
+        args = _mv_parser.parse_args(argv)
+    except CommandParseError as e:
+        ctx.write_line(e.message or e.usage)
+        return
+
+    source = ctx.resolve_path(args.source)
+    destination = ctx.resolve_path(args.destination)
+
+    if not ctx.fs.exists(source):
+        ctx.write_line(f"mv: {args.source}: No such file or directory")
+        return
+    if _holds_mount_point(ctx, source):
+        ctx.write_line(f"mv: {args.source}: Device or resource busy")
+        return
+    if _is_directory(ctx.fs, destination):
+        destination = ctx.resolve_path(f"{destination}/{source.rsplit('/', 1)[-1]}")
+    if destination == source:
+        ctx.write_line(f"mv: {args.source}: Source and destination are the same")
+        return
+    if ctx.fs.exists(destination):
+        if _is_directory(ctx.fs, source) or _is_directory(ctx.fs, destination):
+            ctx.write_line(f"mv: {args.destination}: File already exists")
+            return
+        if not args.force:
+            ctx.write_line(f"mv: {args.destination}: File already exists (use -f to overwrite)")
+            return
+    # moving within a drive needs no space, moving to another one does
+    if not _same_drive(ctx, source, destination) and not _has_space(ctx, destination, ctx.fs.get_meta(source).size):
+        ctx.write_line(f"mv: {args.destination}: No space left on device")
+        return
+
+    try:
+        ctx.fs.move(source, destination, user=ctx.effective_user)
+    except (FileNotFoundError, NotADirectoryError):
+        ctx.write_line(f"mv: {args.destination}: No such file or directory")
+    except AccessDeniedError:
+        ctx.write_line(f"mv: {args.source}: Permission denied")
+    except ValueError:
+        ctx.write_line(f"mv: {args.source}: Cannot move a directory into itself")
+    else:
+        if ctx.cwd == source or ctx.cwd.startswith(source + "/"):  # the current directory moved along
+            ctx.cwd = destination + ctx.cwd[len(source):]
+        ctx.write_line(f"Moved: {args.source} -> {destination}")

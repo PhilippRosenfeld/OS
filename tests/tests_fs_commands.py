@@ -1,4 +1,4 @@
-"""cd, mkdir, rm, chmod, touch, cp and ls -R -- run against SQLiteVFS, the backend the
+"""cd, mkdir, rm, chmod, touch, cp, mv and ls -R -- run against SQLiteVFS, the backend the
 game itself uses."""
 from types import SimpleNamespace
 
@@ -8,7 +8,7 @@ from horus.display.screen_buffer import ScreenBuffer
 from horus.filesystem.backend.memory import InMemoryVFS
 from horus.filesystem.backend.sqlite import SQLiteVFS
 from horus.filesystem.node import NodeType
-from horus.kernel.commands.cmd_fs import cd, chmod, cp, ls, mkdir, rm, touch
+from horus.kernel.commands.cmd_fs import cd, chmod, cp, ls, mkdir, mv, rm, touch
 from horus.session.context import Context
 
 
@@ -341,6 +341,108 @@ def test_cp_on_a_remote_host_ignores_the_own_drives(files):
     fs.write_file("/home/big.txt", "x" * 800, user="root")
     run(cp, "big.txt", "copy.txt")
     assert fs.exists("/home/copy.txt")
+
+
+# --- mv ---
+
+def test_mv_renames_a_file(files):
+    run, _, fs = files
+    assert "Moved: a.txt -> /home/b.txt" in run(mv, "a.txt", "b.txt")
+    assert fs.read_file("/home/b.txt", user="root") == "hello"
+    assert not fs.exists("/home/a.txt")
+
+
+def test_mv_into_a_directory_keeps_the_name(files):
+    run, _, fs = files
+    run(mv, "a.txt", "docs")
+    assert fs.read_file("/home/docs/a.txt", user="root") == "hello"
+    run(mv, "docs/a.txt", ".")
+    assert fs.read_file("/home/a.txt", user="root") == "hello"
+
+
+def test_mv_moves_a_directory_with_its_content(files):
+    run, _, fs = files
+    fs.write_file("/home/docs/x.txt", "x", user="root")
+    run(mv, "docs", "papers")
+    assert fs.read_file("/home/papers/x.txt", user="root") == "x"
+    assert not fs.exists("/home/docs")
+
+
+def test_mv_takes_the_current_directory_along(files):
+    run, ctx, fs = files
+    fs.mkdir("/home/docs/sub", user="root")
+    ctx.cwd = "/home/docs/sub"
+    run(mv, "/home/docs", "/home/papers")
+    assert ctx.cwd == "/home/papers/sub"
+
+
+def test_mv_overwrites_only_with_force(files):
+    run, _, fs = files
+    fs.write_file("/home/b.txt", "old", user="root")
+    assert "File already exists (use -f to overwrite)" in run(mv, "a.txt", "b.txt")
+    assert fs.read_file("/home/b.txt", user="root") == "old"
+    run(mv, "-f", "a.txt", "b.txt")
+    assert fs.read_file("/home/b.txt", user="root") == "hello"
+    assert not fs.exists("/home/a.txt")
+
+
+@pytest.mark.parametrize("source,destination,message", [
+    ("a.txt", "a.txt", "mv: a.txt: Source and destination are the same"),
+    ("a.txt", ".", "mv: a.txt: Source and destination are the same"),
+    ("nope", "b.txt", "mv: nope: No such file or directory"),
+    ("a.txt", "missing/a.txt", "mv: missing/a.txt: No such file or directory"),
+    ("docs", "a.txt", "mv: a.txt: File already exists"),
+    ("docs", "docs", "mv: docs: Cannot move a directory into itself"),
+])
+def test_mv_reports_what_it_cannot_do(files, source, destination, message):
+    run, _, fs = files
+    assert message in run(mv, "-f", source, destination)
+    assert fs.read_file("/home/a.txt", user="root") == "hello"
+    assert fs.exists("/home/docs")
+
+
+def test_mv_without_write_permission_is_refused(files):
+    run, ctx, fs = files
+    as_user(ctx, "user1")
+    assert "mv: a.txt: Permission denied" in run(mv, "a.txt", "b.txt")
+    assert fs.exists("/home/a.txt") and not fs.exists("/home/b.txt")
+
+
+def two_drives():
+    """Hardware with a drive mounted at / and a 1 KB one at /mnt/m1."""
+    drives = [SimpleNamespace(mount_point="/", size=100), SimpleNamespace(mount_point="/mnt/m1", size=1)]
+    return SimpleNamespace(installed_storage=lambda: drives)
+
+
+@pytest.fixture
+def drives(files):
+    """`files` with two drives and a 2000 byte file on the first one."""
+    _, ctx, fs = files
+    ctx.hardware = two_drives()
+    fs.mkdir("/mnt", user="root")
+    fs.mkdir("/mnt/m1", user="root")
+    fs.write_file("/home/big.txt", "x" * 2000, user="root")
+    return files
+
+
+@pytest.mark.parametrize("path", ["/mnt", "/mnt/m1"])
+def test_mv_leaves_mount_points_alone(drives, path):
+    run, _, fs = drives
+    assert f"mv: {path}: Device or resource busy" in run(mv, path, "/home/moved")
+    assert fs.exists("/mnt/m1")
+
+
+def test_mv_to_another_drive_needs_room_there(drives):
+    run, _, fs = drives
+    assert "No space left on device" in run(mv, "big.txt", "/mnt/m1")
+    assert fs.exists("/home/big.txt") and not fs.exists("/mnt/m1/big.txt")
+
+
+def test_mv_within_a_drive_needs_no_space(drives):
+    run, ctx, fs = drives
+    ctx.hardware.installed_storage()[0].size = 1  # already overfull
+    run(mv, "big.txt", "docs")
+    assert fs.exists("/home/docs/big.txt")
 
 
 # --- cp -r ---

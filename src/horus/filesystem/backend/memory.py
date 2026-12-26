@@ -242,3 +242,22 @@ class InMemoryVFS(VFS):
             return
         require_write(node.meta, user, path)
         node.meta.modified_at = datetime.now()
+        
+    def move(self, source: str, destination: str, user: str) -> None:
+        node = self._walk(source)
+        if node is None:
+            raise FileNotFoundError(source)
+        if destination == source or destination.startswith(source.rstrip("/") + "/"):
+            raise ValueError(f"cannot move '{source}' into itself")
+        require_write(node.meta, user, source)
+        
+        parent, name = self._parent_and_name(destination)
+        existing = parent.children.get(name)
+        if existing is not None and NodeType.DIRECTORY in (existing.meta.type, node.meta.type):
+            raise FileExistsError(destination)
+        require_write(existing.meta if existing is not None else parent.meta, user, destination)
+        
+        old_parent, old_name = self._parent_and_name(source)
+        del old_parent.children[old_name]
+        node.meta.name = name
+        parent.children[name] = node

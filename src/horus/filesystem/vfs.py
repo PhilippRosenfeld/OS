@@ -90,3 +90,9 @@ class VFS(ABC):
         If the file is protected or immutable, the user must have the
         appropriate role"""
         pass
+
+    @abstractmethod
+    def move(self, source: str, destination: str, user: str) -> None:
+        """Moves or renames `source` to the path `destination`, keeping owner,
+        permissions and attributes. Replaces a file, never a directory."""
+        pass
