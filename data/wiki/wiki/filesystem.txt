@@ -16,11 +16,20 @@ Looking around
   cd ..            goes one folder up
   cat <file>       prints a text file
 
-Creating and removing
-  mkdir <name>     creates a folder
-  rm <name>        removes a file or an empty folder
-  A folder that still has something in it is not removed:
-  empty it first.
+Creating files and folders
+  mkdir <name>            creates a folder
+  touch <name>            creates an empty file
+
+Copying and moving
+  cp <file> <copy>        copies a file
+  cp -r <folder> <copy>   copies a folder and all in it
+  mv <old> <new>          renames or moves a file or folder
+
+Removing
+  rm <name>               removes a file or an empty folder
+  rm -r <folder>          removes a folder and all in it
+  rm -f <name>            says nothing if it is not there
+  What is removed is gone for good.
 
 Drives
   Every drive of your machine shows up as a folder. The
@@ -68,6 +77,6 @@ Common messages
   Operation not permitted     only the owner or root may
                               change that
   File is protected           a +p flag is in the way
-  Directory not empty         remove what is inside first
+  Directory not empty         rm -r removes it as a whole
 
 See also: [[shell]], [[processes]]
